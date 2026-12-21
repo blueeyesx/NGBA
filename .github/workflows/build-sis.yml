@@ -96,6 +96,26 @@ jobs:
             set -u
             echo "[$edition] EPOCROOT=$EPOCROOT"
             command -v bldmake abld
+
+            # 'make' menjalankan "perl -S makmake.pl" langsung (tanpa shell). Log sebelumnya: "make: perl: Permission denied",
+            # artinya 'perl' yang ditemukan make bukan berkas yang bisa dieksekusi. Tampilkan kandidatnya, lalu pastikan
+            # ada 'perl' yang valid di depan PATH dan di folder alat Symbian (yang pasti ada di PATH karena memuat makmake.pl).
+            echo "--- diagnosis perl ---"
+            type -a perl || true
+            echo "$PATH" | tr ':' '\n' | while read -r dir; do
+              [ -e "${dir:-.}/perl" ] && ls -ld "${dir:-.}/perl"
+            done || true
+            PERL_BIN="$(command -v perl)"
+            test -x "$PERL_BIN"
+            mkdir -p "$RUNNER_TEMP/perl-shim"
+            ln -sfn "$PERL_BIN" "$RUNNER_TEMP/perl-shim/perl"
+            export PATH="$RUNNER_TEMP/perl-shim:$PATH"
+            tools="$EPOCROOT/epoc32/tools"
+            if [ ! -e "$tools/perl" ] || [ -L "$tools/perl" ] || { [ -f "$tools/perl" ] && [ ! -x "$tools/perl" ]; }; then
+              ln -sfn "$PERL_BIN" "$tools/perl"
+            fi
+            ls -ld "$tools/perl" || true
+            echo "--- selesai diagnosis ---"
             bldmake bldfiles 2>&1 | tee "$OUT/logs/$edition-bldmake.log"
             if ! abld build gcce urel 2>&1 | tee "$OUT/logs/$edition-abld.log"; then
               echo "::error::abld gagal untuk $edition (lihat artifact build-logs)"; exit 1
