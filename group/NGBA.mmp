@@ -64,6 +64,8 @@ SOURCE          circle-buffer.c configuration.c convolve.c crc32.c export.c form
 SOURCEPATH      ..\mgba\src\util\vfs
 SOURCE          vfs-dirent.c vfs-fifo.c vfs-file.c vfs-mem.c
 
+SOURCEPATH      ..\data
+
 START RESOURCE  ..\data\NGBA.rss
 HEADER
 TARGETPATH      \resource\apps
