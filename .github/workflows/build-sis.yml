@@ -36,6 +36,9 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/RetroSym/symbian-s60v3-toolchain.git "$RUNNER_TEMP/symbian-s60v3-toolchain"
           cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          # The Belle SDK archive is unrelated to this S60v3 build; skip its
+          # optional 848 MB download while retaining the FP1 and FP2 SDKs.
+          sed -i "s#FILES=\$(cut -d' ' -f3 SHA256SUMS)#FILES=\$(grep -v 'Nokia_Symbian_Belle_SDK_v1.0.zip' SHA256SUMS | cut -d' ' -f3)#" fetch.sh
           WITH_FP1=1 sh setup.sh
 
       - name: Build FP1 and FP2 binaries
@@ -90,7 +93,7 @@ jobs:
             -v "$RUNNER_TEMP/ensymble:/ensymble:ro" \
             -w /work \
             python:2.7-slim-bullseye \
-            bash -lc '
+            sh -ec '
               apt-get update -qq &&
               apt-get install -y -qq --no-install-recommends openssl ca-certificates >/dev/null &&
               python /ensymble/ensymble.py simplesis \
@@ -115,3 +118,5 @@ jobs:
             ${{ runner.temp }}/ngba-build/FP2/sys/bin/NGBA.exe
           if-no-files-found: error
           retention-days: 30
+
+# Build both SDK variants in isolated project copies.
