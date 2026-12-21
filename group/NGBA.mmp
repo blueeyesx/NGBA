@@ -23,7 +23,7 @@ USERINCLUDE     ..\src
 USERINCLUDE     ..\mgba\include
 USERINCLUDE     ..\mgba\src
 SYSTEMINCLUDE   \epoc32\include
-SYSTEMINCLUDE   \epoc32\include\stdapis
+SYSTEMINCLUDE   \epoc32\include\libc
 
 SOURCEPATH      ..\src
 SOURCE          ngba_app.cpp ui_engine.cpp canvas.cpp emu.cpp filters.cpp audio_symbian.cpp audio_stub.cpp ngba_glue.c
