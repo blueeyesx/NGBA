@@ -9,6 +9,7 @@ on:
       - "mgba/**"
       - "group/**"
       - "data/**"
+      - "tools/**"
       - ".github/workflows/build-sis.yml"
 
 permissions:
@@ -18,95 +19,149 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      UID3: "0xE7B3A1C5"
+      TOOLCHAIN_REPO: "https://github.com/RetroSym/symbian-s60v3-toolchain.git"
     steps:
       - name: Checkout NGBA
         uses: actions/checkout@v4
 
-      - name: Install host dependencies
-        shell: bash
+      # Linux membedakan huruf besar/kecil dan menolak file yang hilang: periksa dulu agar galatnya jelas.
+      - name: Preflight - periksa proyek
         run: |
+          set -eu
+          for f in group/NGBA.mmp group/bld.inf group/NGBA.pkg data/NGBA.rss data/NGBA_reg.rss src/ngba_app.cpp; do
+            test -s "$f" || { echo "::error::berkas wajib tidak ada: $f"; exit 1; }
+          done
+          python3 - <<'PY'
+          import os, sys
+          os.chdir("group")
+          sp = None; missing = []
+          for raw in open("NGBA.mmp"):
+              ln = raw.strip()
+              if ln.startswith("SOURCEPATH"):
+                  sp = ln.split(None, 1)[1].replace("\\", "/")
+              elif ln.split(None, 1)[:1] == ["SOURCE"]:
+                  for f in ln.split()[1:]:
+                      if not os.path.isfile(os.path.join(sp, f)): missing.append(os.path.join(sp, f))
+              elif ln.startswith("START RESOURCE"):
+                  f = ln.split(None, 2)[2].replace("\\", "/")
+                  if not os.path.isfile(f): missing.append(f)
+          if missing:
+              print("::error::sumber di NGBA.mmp tidak ditemukan (periksa huruf besar/kecil):")
+              print("\n".join(missing)); sys.exit(1)
+          print("mmp OK")
+          PY
+
+      - name: Install host dependencies
+        run: |
+          set -eu
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y \
-            build-essential gcc g++ make perl flex bison zlib1g-dev \
-            unzip curl unshield libc6:i386 libstdc++6:i386
+          sudo apt-get install -y build-essential gcc g++ make perl flex bison zlib1g-dev \
+            unzip curl git python3 unshield libc6:i386 libstdc++6:i386
 
       - name: Set up RetroSym S60v3 toolchain (FP1 + FP2)
-        shell: bash
         run: |
-          git clone --depth 1 https://github.com/RetroSym/symbian-s60v3-toolchain.git "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          set -eu
+          git clone --depth 1 "$TOOLCHAIN_REPO" "$RUNNER_TEMP/symbian-s60v3-toolchain"
           cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
-          # The Belle SDK archive is unrelated to this S60v3 build; skip its
-          # optional 848 MB download while retaining the FP1 and FP2 SDKs.
+          # Lewati unduhan Belle SDK (848 MB) yang tidak dipakai; FP1 dan FP2 tetap diunduh.
           sed -i "s#FILES=\$(cut -d' ' -f3 SHA256SUMS)#FILES=\$(grep -v 'Nokia_Symbian_Belle_SDK_v1.0.zip' SHA256SUMS | cut -d' ' -f3)#" fetch.sh
-          WITH_FP1=1 sh setup.sh
+          WITH_FP1=1 bash setup.sh
+          echo "--- isi toolchain ---"; ls -la
+          for e in env.sh env-fp1.sh; do
+            test -f "$e" || { echo "::error::$e tidak ada di toolchain (lihat daftar di atas)"; exit 1; }
+          done
 
       - name: Build FP1 and FP2 binaries
-        shell: bash
         run: |
           set -euo pipefail
           TOOLCHAIN="$RUNNER_TEMP/symbian-s60v3-toolchain"
           OUT="$RUNNER_TEMP/ngba-build"
-          mkdir -p "$OUT"
+          mkdir -p "$OUT/logs"
 
           build_one() {
-            edition="$1"
-            envfile="$2"
-            work="$RUNNER_TEMP/ngba-$edition"
+            local edition="$1" envfile="$2"
+            local work="$RUNNER_TEMP/ngba-$edition"
             mkdir -p "$work"
             cp -a "$GITHUB_WORKSPACE/." "$work/"
-            cd "$work"
-
-            # Use a clean, edition-specific build tree. abld writes SDK-specific
-            # generated files into group/, so FP1 and FP2 must not share it.
+            cd "$work/group"
+            # Skrip env memakai variabel yang belum diset: matikan 'set -u' hanya saat source.
+            set +u
             source "$TOOLCHAIN/$envfile"
-            cd group
-            bldmake bldfiles
-            abld build gcce urel
+            set -u
+            echo "[$edition] EPOCROOT=$EPOCROOT"
+            command -v bldmake abld
+            bldmake bldfiles 2>&1 | tee "$OUT/logs/$edition-bldmake.log"
+            if ! abld build gcce urel 2>&1 | tee "$OUT/logs/$edition-abld.log"; then
+              echo "::error::abld gagal untuk $edition (lihat artifact build-logs)"; exit 1
+            fi
+            if grep -qiE "(^|[^a-z])error[: ]|\*\*\* \[|No rule to make target" "$OUT/logs/$edition-abld.log"; then
+              echo "::error::abld melaporkan galat untuk $edition"; grep -niE "error|No rule" "$OUT/logs/$edition-abld.log" | head -40; exit 1
+            fi
 
-            mkdir -p "$OUT/$edition/sys/bin" \
-                     "$OUT/$edition/resource/apps" \
-                     "$OUT/$edition/private/10003a3f/import/apps"
-            cp "$EPOCROOT/epoc32/release/gcce/urel/NGBA.exe" \
-               "$OUT/$edition/sys/bin/NGBA.exe"
-            cp "$EPOCROOT/epoc32/data/z/resource/apps/NGBA.rsc" \
-               "$OUT/$edition/resource/apps/NGBA.rsc"
-            cp "$EPOCROOT/epoc32/data/z/private/10003a3f/apps/NGBA_reg.rsc" \
-               "$OUT/$edition/private/10003a3f/import/apps/NGBA_reg.rsc"
-            test -s "$OUT/$edition/sys/bin/NGBA.exe"
-            test -s "$OUT/$edition/resource/apps/NGBA.rsc"
-            test -s "$OUT/$edition/private/10003a3f/import/apps/NGBA_reg.rsc"
+            local d="$OUT/$edition"
+            mkdir -p "$d/sys/bin" "$d/resource/apps" "$d/private/10003a3f/import/apps"
+            cp "$EPOCROOT/epoc32/release/gcce/urel/NGBA.exe" "$d/sys/bin/NGBA.exe"
+            cp "$EPOCROOT/epoc32/data/z/resource/apps/NGBA.rsc" "$d/resource/apps/NGBA.rsc"
+            cp "$EPOCROOT/epoc32/data/z/private/10003a3f/apps/NGBA_reg.rsc" "$d/private/10003a3f/import/apps/NGBA_reg.rsc"
+            for f in sys/bin/NGBA.exe resource/apps/NGBA.rsc private/10003a3f/import/apps/NGBA_reg.rsc; do
+              test -s "$d/$f" || { echo "::error::keluaran kosong: $f"; exit 1; }
+            done
+            # UID3 di header EXE harus sama dengan UID paket
+            python3 - "$d/sys/bin/NGBA.exe" "$UID3" <<'PY'
+          import struct, sys
+          b = open(sys.argv[1], "rb").read(12)
+          u1, u2, u3 = struct.unpack("<III", b)
+          want = int(sys.argv[2], 16)
+          print("UID EXE: %08X %08X %08X" % (u1, u2, u3))
+          sys.exit(0 if u3 == want else 1)
+          PY
           }
 
-          build_one FP1 env-fp1.sh
-          build_one FP2 env.sh
+          # subshell: lingkungan FP1 dan FP2 tidak saling bocor
+          ( build_one FP1 env-fp1.sh )
+          ( build_one FP2 env.sh )
 
       - name: Package SIS files
-        shell: bash
         run: |
           set -euo pipefail
-          git clone --depth 1 https://github.com/lonetwin/ensymble.git "$RUNNER_TEMP/ensymble"
+          OUT="$RUNNER_TEMP/ngba-build"
+          if [ -f tools/ensymble/ensymble.py ]; then
+            cp -a tools/ensymble "$RUNNER_TEMP/ensymble"
+          else
+            ok=0
+            for url in https://github.com/lonetwin/ensymble.git https://github.com/ensymble/ensymble.git; do
+              if git clone --depth 1 "$url" "$RUNNER_TEMP/ensymble"; then ok=1; break; fi
+            done
+            [ "$ok" = 1 ] || { echo "::error::ensymble tidak bisa diunduh. Taruh salinannya di tools/ensymble/ensymble.py"; exit 1; }
+          fi
+          test -f "$RUNNER_TEMP/ensymble/ensymble.py"
           mkdir -p "$RUNNER_TEMP/ngba-pack"
-          cp -a "$RUNNER_TEMP/ngba-build/." "$RUNNER_TEMP/ngba-pack/"
+          cp -a "$OUT/FP1" "$OUT/FP2" "$RUNNER_TEMP/ngba-pack/"
           docker run --rm \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             -v "$RUNNER_TEMP/ngba-pack:/work" \
             -v "$RUNNER_TEMP/ensymble:/ensymble:ro" \
             -w /work \
             python:2.7-slim-bullseye \
             sh -ec '
-              apt-get update -qq &&
-              apt-get install -y -qq --no-install-recommends openssl ca-certificates >/dev/null &&
-              python /ensymble/ensymble.py simplesis \
-                --uid=0xE7B3A1C5 --version=1.0.0 --lang=EN \
-                --caption=NGBA --vendor=NRetro FP1 NGBA-S60v3-FP1.sis &&
-              python /ensymble/ensymble.py simplesis \
-                --uid=0xE7B3A1C5 --version=1.0.0 --lang=EN \
-                --caption=NGBA --vendor=NRetro FP2 NGBA-S60v3-FP2.sis
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends openssl ca-certificates >/dev/null
+              for ed in FP1 FP2; do
+                python /ensymble/ensymble.py simplesis \
+                  --uid='"$UID3"' --version=1.0.0 --lang=EN \
+                  --caption=NGBA --vendor=NRetro "$ed" "NGBA-S60v3-$ed.sis"
+              done
+              chown -R "$HOST_UID:$HOST_GID" /work
             '
-          mkdir -p "$RUNNER_TEMP/ngba-build/packages"
-          cp "$RUNNER_TEMP/ngba-pack/NGBA-S60v3-FP1.sis" "$RUNNER_TEMP/ngba-build/packages/"
-          cp "$RUNNER_TEMP/ngba-pack/NGBA-S60v3-FP2.sis" "$RUNNER_TEMP/ngba-build/packages/"
-          ls -lh "$RUNNER_TEMP/ngba-build/packages/"
+          mkdir -p "$OUT/packages"
+          cp "$RUNNER_TEMP/ngba-pack/NGBA-S60v3-FP1.sis" "$RUNNER_TEMP/ngba-pack/NGBA-S60v3-FP2.sis" "$OUT/packages/"
+          ls -lh "$OUT/packages/"
 
       - name: Upload SIS packages and binaries
         uses: actions/upload-artifact@v4
@@ -119,4 +174,11 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-# Build both SDK variants in isolated project copies.
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: ${{ runner.temp }}/ngba-build/logs/*.log
+          if-no-files-found: ignore
+          retention-days: 14
