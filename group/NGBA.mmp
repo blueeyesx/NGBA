@@ -22,8 +22,15 @@ OPTION GCCE     -std=gnu99
 USERINCLUDE     ..\src
 USERINCLUDE     ..\mgba\include
 USERINCLUDE     ..\mgba\src
+// mGBA memakai #include <mgba/...> dan <mgba-util/...> (tanda <>): makmake hanya mencari
+// header berkurung-siku di SYSTEMINCLUDE, sehingga include mGBA harus terdaftar di sini juga.
+SYSTEMINCLUDE   ..\mgba\include
+SYSTEMINCLUDE   ..\mgba\src
+SYSTEMINCLUDE   ..\src
 SYSTEMINCLUDE   \epoc32\include
 SYSTEMINCLUDE   \epoc32\include\libc
+// stdint.h, inttypes.h, float.h, stdbool.h hanya ada di stdapis (Open C)
+SYSTEMINCLUDE   \epoc32\include\stdapis
 
 SOURCEPATH      ..\src
 SOURCE          ngba_app.cpp ui_engine.cpp canvas.cpp emu.cpp filters.cpp audio_symbian.cpp audio_stub.cpp ngba_glue.c
