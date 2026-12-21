@@ -107,16 +107,33 @@ jobs:
             cat > "$RUNNER_TEMP/build-shim/make" <<'MAKEWRAP'
           #!/usr/bin/env bash
           set -e
-          for arg in "$@"; do
-            case "$arg" in
+          # Patch the makefile selected by -f on EVERY make invocation,
+          # including recursive sub-makes and regenerated GCCE recipes.
+          patch_makefile() {
+            local f="$1"
+            case "$f" in
               *.make|*.gcce)
-                if [ -f "$arg" ]; then
-                  sed -i -E 's#(^|[[:space:]])perl([[:space:]]+-S[[:space:]]+makmake[.]pl)#\1/usr/bin/perl\2#g' "$arg"
+                if [ -f "$f" ]; then
+                  sed -i -E 's#(^|[^[:alnum:]_./-])perl([[:space:]])#\1/usr/bin/perl\2#g' "$f"
                 fi
                 ;;
             esac
+          }
+          prev=""
+          for arg in "$@"; do
+            if [ "$prev" = "-f" ]; then
+              patch_makefile "$arg"
+              prev=""
+              continue
+            fi
+            case "$arg" in
+              -f) prev="-f" ;;
+              -f*.make|-f*.gcce) patch_makefile "${arg#-f}" ;;
+              *.make|*.gcce) patch_makefile "$arg" ;;
+            esac
           done
-          exec /usr/bin/make "$@"
+          # Preserve this wrapper for recursive $(MAKE) calls.
+          exec /usr/bin/make MAKE="$0" "$@"
           MAKEWRAP
             chmod +x "$RUNNER_TEMP/build-shim/make"
             mkdir -p "$RUNNER_TEMP/perl-shim"
