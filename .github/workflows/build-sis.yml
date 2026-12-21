@@ -97,21 +97,34 @@ jobs:
             echo "[$edition] EPOCROOT=$EPOCROOT"
             command -v bldmake abld
 
-            # SDK memiliki folder epoc32/tools/perl (modul Perl), bukan executable.
-            # Jangan pernah mengganti folder SDK itu. Paksa make dan sub-make memakai
-            # perl host yang valid; -e membuat GNU make memilih PATH dari environment
-            # dibanding assignment PATH internal makefile Symbian yang lama.
+            # Perl shim host. GnuPoc menghasilkan gcce.make yang memanggil literal
+            # "perl -S makmake.pl"; makefile SDK dapat mengatur PATH-nya sendiri,
+            # sehingga shim PATH biasa tidak cukup. Bungkus make: tepat sebelum
+            # makefile dieksekusi, ganti interpreter recipe menjadi path absolut.
             PERL_BIN="/usr/bin/perl"
             test -x "$PERL_BIN"
+            mkdir -p "$RUNNER_TEMP/build-shim"
+            cat > "$RUNNER_TEMP/build-shim/make" <<'MAKEWRAP'
+          #!/usr/bin/env bash
+          set -e
+          for arg in "$@"; do
+            case "$arg" in
+              *.make)
+                if [ -f "$arg" ]; then
+                  sed -i -E 's#(^|[[:space:]])perl([[:space:]]+-S[[:space:]]+makmake[.]pl)#\1/usr/bin/perl\2#g' "$arg"
+                fi
+                ;;
+            esac
+          done
+          exec /usr/bin/make "$@"
+          MAKEWRAP
+            chmod +x "$RUNNER_TEMP/build-shim/make"
             mkdir -p "$RUNNER_TEMP/perl-shim"
             ln -sfn "$PERL_BIN" "$RUNNER_TEMP/perl-shim/perl"
-            export PATH="$RUNNER_TEMP/perl-shim:/usr/bin:/bin:$PATH"
+            export PATH="$RUNNER_TEMP/build-shim:$RUNNER_TEMP/perl-shim:/usr/bin:/bin:$PATH"
             export PERL="$PERL_BIN"
-            export MAKEFLAGS="${MAKEFLAGS:+$MAKEFLAGS }-e"
-            echo "--- diagnosis perl/path ($edition) ---"
-            type -a perl
-            command -v make
-            printf '%s\\n' "$PATH" | tr ':' '\\n' | nl -ba
+            echo "--- diagnosis perl/make ($edition) ---"
+            type -a perl make
             ls -ld "$EPOCROOT/epoc32/tools/perl" || true
             echo "--- bldmake ($edition) ---"
             bldmake bldfiles 2>&1 | tee "$OUT/logs/$edition-bldmake.log"
