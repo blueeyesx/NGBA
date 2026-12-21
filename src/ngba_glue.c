@@ -104,7 +104,16 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 		const char* dot = strrchr(bn, '.');
 		if (dot) n = (size_t) (dot - bn);
 	}
-	snprintf(savePath, sizeof(savePath), "%s/%.*s.sav", (saveDir && *saveDir) ? saveDir : ".", (int) n, bn);
+	{
+		const char* dir = (saveDir && *saveDir) ? saveDir : ".";
+		size_t dl = strlen(dir);
+		if (dl > sizeof(savePath) - 270) dl = sizeof(savePath) - 270;
+		if (n > 255) n = 255;
+		memcpy(savePath, dir, dl);
+		savePath[dl] = '/';
+		memcpy(savePath + dl + 1, bn, n);
+		strcpy(savePath + dl + 1 + n, ".sav");
+	}
 	sv = VFileOpen(savePath, O_CREAT | O_RDWR);
 	if (sv) g_core->loadSave(g_core, sv);
 

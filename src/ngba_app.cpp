@@ -219,9 +219,13 @@ void CNgbaView::AddDir(const TDesC& aDir, Game* out, int& n, int max) {
     delete dir;
 }
 
+static int CmpNoCase(const char* a, const char* b) {
+    for (;; ++a, ++b) { int ca = (unsigned char)*a, cb = (unsigned char)*b; if (ca >= 'A' && ca <= 'Z') ca += 32; if (cb >= 'A' && cb <= 'Z') cb += 32; if (ca != cb) return ca - cb; if (!ca) return 0; }
+}
+
 static void SortGames(Game* g, int n) {           // urut judul (tidak peka huruf besar/kecil), sisip sederhana
     for (int i = 1; i < n; ++i) { Game t = g[i]; int j = i - 1;
-        while (j >= 0 && strcasecmp(g[j].title, t.title) > 0) { g[j + 1] = g[j]; --j; } g[j + 1] = t; }
+        while (j >= 0 && CmpNoCase(g[j].title, t.title) > 0) { g[j + 1] = g[j]; --j; } g[j + 1] = t; }
 }
 
 int CNgbaView::ScanGames(Game* out, int max) {

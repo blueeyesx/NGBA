@@ -37,8 +37,8 @@ static void buildLut(int which) {
     unsigned short* t = new unsigned short[65536];
     if (!t) return;
     float lin[256], outG[1024];
-    for (int i = 0; i < 256; ++i) lin[i] = powf(i / 255.0f, 2.2f);
-    for (int i = 0; i < 1024; ++i) outG[i] = 255.0f * powf(i / 1023.0f, 1.0f / 1.8f);
+    for (int i = 0; i < 256; ++i) lin[i] = (float)pow(i / 255.0f, 2.2f);
+    for (int i = 0; i < 1024; ++i) outG[i] = 255.0f * (float)pow(i / 1023.0f, 1.0f / 1.8f);
     for (unsigned p = 0; p < 65536; ++p) {
         int r = (c5(p) << 3) | (c5(p) >> 2), g = (c6(p) << 2) | (c6(p) >> 4), b = (b5(p) << 3) | (b5(p) >> 2);
         if (which == 0) {            // Vivid: saturasi +35%, kontras sedikit
