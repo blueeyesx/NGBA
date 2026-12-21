@@ -1,0 +1,89 @@
+#include "emu.h"
+#include "audio.h"
+#include "ngba_glue.h"
+#include <string.h>
+#include <stdio.h>
+
+Emu& Emu::Get() { static Emu* e = 0; if (!e) e = new Emu; return *e; }   // pointer statis: tanpa guard objek statis (aman di Symbian)
+Emu::Emu() : m_running(false), m_speed(100), m_rate(32000), m_volume(100), m_level(0), m_lock(0), m_curSkip(0),
+    m_auto(true), m_late(false), m_audioOn(true), m_skipBios(true) { m_err[0] = 0; m_rom[0] = 0; m_saveDir[0] = 0; }
+
+static void copyStr(char* d, const char* s, int cap) { strncpy(d, s, cap - 1); d[cap - 1] = 0; }
+
+bool Emu::Load(const char* rom, const char* biosDir, const char* saveDir) {
+    Unload();
+    m_err[0] = 0;
+    copyStr(m_rom, rom, sizeof(m_rom)); copyStr(m_saveDir, saveDir, sizeof(m_saveDir));
+    char bios[320]; snprintf(bios, sizeof(bios), "%s/gba_bios.bin", biosDir);
+    FILE* f = fopen(bios, "rb"); bool haveBios = f != 0; if (f) fclose(f);
+    int rc = ngba_load(rom, haveBios ? bios : 0, saveDir, m_skipBios ? 1 : 0, m_rate);
+    if (rc != 0) { copyStr(m_err, ngba_error(), sizeof(m_err)); return false; }
+    m_running = true; m_late = false; m_curSkip = 0;
+    ngba_audio_enable(m_audioOn ? 1 : 0);
+    ApplySkip();
+    if (m_audioOn) ngbaAudioStart(m_rate);
+    return true;
+}
+
+void Emu::Unload() { if (!m_running) return; m_running = false; ngbaAudioStop(); ngba_unload(); }
+double Emu::Fps() const { return ngba_native_fps() * m_speed / 100.0; }
+const unsigned short* Emu::Frame() const { return ngba_video(); }
+unsigned Emu::FrameCount() const { return ngba_frame_count(); }
+void Emu::SetButton(int id, bool down) { ngba_set_key(id, down ? 1 : 0); }
+bool Emu::Pressed(int id) const { return ngba_pressed(id) != 0; }
+void Emu::SetSpeed(int p) { m_speed = p < 10 ? 10 : (p > 300 ? 300 : p); }
+void Emu::SetAudioRate(int hz) {
+    if (hz < 8000) hz = 8000; if (hz == m_rate) return; m_rate = hz;
+    if (m_running) { ngba_set_audio_rate(m_rate); ngbaAudioStop(); if (m_audioOn) ngbaAudioStart(m_rate); }
+}
+void Emu::SetAudioOn(bool on) {
+    if (on == m_audioOn) return; m_audioOn = on;
+    if (!m_running) return;
+    ngba_audio_enable(on ? 1 : 0);
+    if (on) ngbaAudioStart(m_rate); else ngbaAudioStop();
+}
+void Emu::SetVolume(int v) { m_volume = v < 0 ? 0 : (v > 400 ? 400 : v); }
+void Emu::SetFrameskip(bool a, int level, int lock) { m_auto = a; m_level = level; m_lock = lock; ApplySkip(); }
+bool Emu::LockCore() const { return m_lock > 0 && (60 % m_lock) == 0; }
+static int levelToSkip(int l) { return l == 1 ? 1 : l == 2 ? 2 : l == 3 ? 3 : l == 4 ? 1 : 0; }
+void Emu::ApplySkip() {
+    int n = 0;
+    if (LockCore()) n = 60 / m_lock - 1;
+    else if (m_lock > 0) n = 0;
+    else if (m_auto) n = m_late ? levelToSkip(m_level) : 0;
+    else n = levelToSkip(m_level);
+    m_curSkip = n; ngba_set_frameskip(n);
+}
+void Emu::RunFrame() {
+    if (!m_running) return;
+    if (m_lock == 0 && m_auto) {
+        int want = m_late ? levelToSkip(m_level) : 0;
+        if (m_level == 4 && m_late) want = (FrameCount() & 1) ? 2 : 1;
+        if (want != m_curSkip) { m_curSkip = want; ngba_set_frameskip(want); }
+    } else if (m_lock == 0 && m_level == 4) {
+        int want = (FrameCount() & 1) ? 2 : 1;
+        if (want != m_curSkip) { m_curSkip = want; ngba_set_frameskip(want); }
+    }
+    ngba_run_frame();
+}
+void Emu::StatePath(int slot, char* out, int cap) const {
+    const char* bn = m_rom; for (const char* p = m_rom; *p; ++p) if (*p == '/' || *p == '\\') bn = p + 1;
+    int n = (int)strlen(bn); const char* dot = strrchr(bn, '.'); if (dot) n = (int)(dot - bn);
+    snprintf(out, cap, "%s/%.*s.ss%d", m_saveDir, n, bn, slot);
+}
+bool Emu::SaveState(int slot) { char p[360]; StatePath(slot, p, sizeof(p)); return m_running && ngba_save_state(p); }
+bool Emu::LoadState(int slot) {
+    char p[360]; StatePath(slot, p, sizeof(p));
+    FILE* f = fopen(p, "rb"); if (!f) return false; fclose(f);
+    return m_running && ngba_load_state(p) != 0;
+}
+int Emu::PullAudio(short* out, int frames) {
+    if (!m_running || !m_audioOn) { for (int i = 0; i < frames * 2; ++i) out[i] = 0; return 0; }
+    int avail = ngba_audio_avail();
+    if (avail > frames * 4) { short skip[512]; int drop = avail - frames * 2; while (drop > 0) { int n = drop > 256 ? 256 : drop; ngba_audio_read(skip, n); drop -= n; } avail = ngba_audio_avail(); }
+    if (avail < frames) { for (int i = 0; i < frames * 2; ++i) out[i] = 0; return 0; }
+    ngba_audio_read(out, frames);
+    if (m_volume != 100) { const int v = m_volume * 256 / 100;
+        for (int i = 0; i < frames * 2; ++i) { int s = (out[i] * v) >> 8; out[i] = (short)(s > 32767 ? 32767 : (s < -32768 ? -32768 : s)); } }
+    return frames;
+}
