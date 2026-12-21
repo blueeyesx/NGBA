@@ -109,7 +109,7 @@ jobs:
           set -e
           for arg in "$@"; do
             case "$arg" in
-              *.make)
+              *.make|*.gcce)
                 if [ -f "$arg" ]; then
                   sed -i -E 's#(^|[[:space:]])perl([[:space:]]+-S[[:space:]]+makmake[.]pl)#\1/usr/bin/perl\2#g' "$arg"
                 fi
