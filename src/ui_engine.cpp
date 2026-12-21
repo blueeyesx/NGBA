@@ -84,7 +84,7 @@ struct NgbaUi::Impl {
         strncpy(out, s, cap - 1); out[cap - 1] = 0;
         if (pl->TextWidth(out, px, bold) <= maxw) return;
         int n = (int)strlen(out);
-        while (n > 1) { --n; out[n] = 0; char t[128]; snprintf(t, sizeof(t), "%s...", out);
+        while (n > 1) { --n; out[n] = 0; char t[128]; size_t tn = strlen(out); if (tn > sizeof(t) - 4) tn = sizeof(t) - 4; memcpy(t, out, tn); memcpy(t + tn, "...", 4);
             if (pl->TextWidth(t, px, bold) <= maxw) { strncpy(out, t, cap - 1); out[cap - 1] = 0; return; } }
     }
     void text(Canvas& c, int x, int y, int w, int h, int al, const char* s, int px, bool bold, unsigned rgb) { pl->DrawText(c, x, y, w, h, al, s, px, bold, rgb); }
@@ -150,8 +150,8 @@ struct NgbaUi::Impl {
             text(c, 0, SCF(26), W, H, AL_HCENTER | AL_VCENTER, "Taruh .gba di E:\\GBA\\ atau C:\\Data\\GBA\\", SCF(20), false, RGB(255, 255, 255));
             return;
         }
-        int idx = (int)floorf(target + 0.5f); if (idx < 0) idx = 0; if (idx > ngames - 1) idx = ngames - 1;
-        int ci = (int)floorf(pos + 0.5f); if (ci < 0) ci = 0; if (ci > ngames - 1) ci = ngames - 1;
+        int idx = (int)floor(target + 0.5f); if (idx < 0) idx = 0; if (idx > ngames - 1) idx = ngames - 1;
+        int ci = (int)floor(pos + 0.5f); if (ci < 0) ci = 0; if (ci > ngames - 1) ci = ngames - 1;
         text(c, 16, SC(12), W - 32, SC(24), AL_HCENTER | AL_VCENTER, "NGBA", SCF(19), false, RGB(220, 220, 220));
         { char t[128]; elide(games[idx].title, SCF(27), true, W - 32, t, sizeof(t)); text(c, 16, SC(38), W - 32, SC(36), AL_HCENTER | AL_VCENTER, t, SCF(27), true, RGB(255, 255, 255)); }
         int cs = (int)(H * 0.67f); if ((int)(W * 0.50f) < cs) cs = (int)(W * 0.50f);
@@ -159,7 +159,7 @@ struct NgbaUi::Impl {
         int lo = ci - 3 < 0 ? 0 : ci - 3, hi = ci + 3 > ngames - 1 ? ngames - 1 : ci + 3;
         int order[8], no = 0; for (int i = lo; i < ci; i++) order[no++] = i; for (int i = hi; i > ci; i--) order[no++] = i; order[no++] = ci;
         for (int q = 0; q < no; ++q) {
-            int i = order[q]; float off = i - pos, ao = fabsf(off);
+            int i = order[q]; float off = i - pos, ao = fabs(off);
             float op = 1.0f - 0.36f * ao; if (op <= 0.01f) continue;
             float scale = 0.34f + 0.66f / (1.0f + 0.65f * ao), w = cs * scale, h = w;
             float sign = off < 0 ? -1.0f : 1.0f, dx = cs * (0.41f * ao) / (1.0f + 0.16f * ao), x = cx + sign * dx;
@@ -443,16 +443,16 @@ struct NgbaUi::Impl {
     void ListKey(int k, bool down, bool repeat) {
         if (!down) return;
         listMsg[0] = 0;
-        if (k == KC_LEFT && ngames) { target = floorf(target + 0.5f) - 1; if (target < 0) target = 0; pl->SetTimer(33); }
-        else if (k == KC_RIGHT && ngames) { target = floorf(target + 0.5f) + 1; if (target > ngames - 1) target = (float)(ngames - 1); pl->SetTimer(33); }
+        if (k == KC_LEFT && ngames) { target = floor(target + 0.5f) - 1; if (target < 0) target = 0; pl->SetTimer(33); }
+        else if (k == KC_RIGHT && ngames) { target = floor(target + 0.5f) + 1; if (target > ngames - 1) target = (float)(ngames - 1); pl->SetTimer(33); }
         else if (repeat) {}
-        else if ((k == KC_ENTER || k == KC_SELECT) && ngames) { int i = (int)floorf(target + 0.5f); if (i < 0) i = 0; if (i > ngames - 1) i = ngames - 1; Launch(i); return; }
+        else if ((k == KC_ENTER || k == KC_SELECT) && ngames) { int i = (int)floor(target + 0.5f); if (i < 0) i = 0; if (i > ngames - 1) i = ngames - 1; Launch(i); return; }
         else if (k == KC_BACK || k == KC_ESC || k == KC_SOFTR) { pl->Quit(); return; }
         pl->Invalidate();
     }
     void ListTick() {
         float d = target - pos;
-        if (fabsf(d) < 0.01f) { pos = target; pl->SetTimer(0); pl->Invalidate(); return; }
+        if (fabs(d) < 0.01f) { pos = target; pl->SetTimer(0); pl->Invalidate(); return; }
         pos += d * 0.3f; pl->Invalidate(); pl->SetTimer(33);
     }
 };
