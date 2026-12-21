@@ -77,6 +77,23 @@ jobs:
             test -f "$e" || { echo "::error::$e tidak ada di toolchain (lihat daftar di atas)"; exit 1; }
           done
 
+      # SDK FP1 tidak membawa header Open C stdapis (stdint.h, inttypes.h, stdbool.h, strings.h, float.h)
+      # yang dibutuhkan mGBA. Salin dari FP2 hanya berkas yang belum ada (-n); header ini tidak
+      # bergantung edisi karena hanya typedef/makro standar C.
+      - name: Lengkapi header stdapis untuk FP1
+        run: |
+          set -eu
+          T="$RUNNER_TEMP/symbian-s60v3-toolchain"
+          for d in stdapis libc; do
+            if [ -d "$T/s60_32/epoc32/include/$d" ]; then
+              mkdir -p "$T/s60_31/epoc32/include/$d"
+              cp -an "$T/s60_32/epoc32/include/$d/." "$T/s60_31/epoc32/include/$d/"
+            fi
+          done
+          for h in stdint.h inttypes.h stdbool.h strings.h float.h; do
+            test -f "$T/s60_31/epoc32/include/stdapis/$h" || echo "::warning::$h tidak ada di stdapis FP1"
+          done
+
       - name: Build FP1 and FP2 binaries
         run: |
           set -euo pipefail
