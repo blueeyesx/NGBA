@@ -32,10 +32,10 @@ static inline float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 
 // jarak bertanda ke persegi bulat (negatif = di dalam)
 static inline float sdRR(float px, float py, float cx, float cy, float hx, float hy, float rad) {
-    float qx = fabsf(px - cx) - (hx - rad), qy = fabsf(py - cy) - (hy - rad);
+    float qx = fabs(px - cx) - (hx - rad), qy = fabs(py - cy) - (hy - rad);
     float ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
     float m = qx > qy ? qx : qy; if (m > 0) m = 0;
-    return sqrtf(ox * ox + oy * oy) + m - rad;
+    return sqrt(ox * ox + oy * oy) + m - rad;
 }
 
 void cvRRect(Canvas& c, float x, float y, float w, float h, float rad,
@@ -44,7 +44,7 @@ void cvRRect(Canvas& c, float x, float y, float w, float h, float rad,
     if (rad > w / 2) rad = w / 2; if (rad > h / 2) rad = h / 2;
     float cx = x + w / 2, cy = y + h / 2, hx = w / 2, hy = h / 2;
     float pad = sw / 2 + 1.5f;
-    int x0 = (int)floorf(x - pad), x1 = (int)ceilf(x + w + pad), y0 = (int)floorf(y - pad), y1 = (int)ceilf(y + h + pad);
+    int x0 = (int)floor(x - pad), x1 = (int)ceil(x + w + pad), y0 = (int)floor(y - pad), y1 = (int)ceil(y + h + pad);
     if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > c.w) x1 = c.w; if (y1 > c.h) y1 = c.h;
     int fr = (fillRgb >> 16) & 255, fg = (fillRgb >> 8) & 255, fb = fillRgb & 255;
     int sr = (strokeRgb >> 16) & 255, sg = (strokeRgb >> 8) & 255, sb = strokeRgb & 255;
@@ -55,17 +55,17 @@ void cvRRect(Canvas& c, float x, float y, float w, float h, float rad,
         bool simple = (fy > y + band && fy < y + h - band);
         int xa = x0, xb = x1;
         if (simple) {                                   // bagian tengah baris: isi rata
-            int mi0 = (int)ceilf(x + pad), mi1 = (int)floorf(x + w - pad);
+            int mi0 = (int)ceil(x + pad), mi1 = (int)floor(x + w - pad);
             if (mi1 > mi0 && fillA > 0 && sw <= 0) {}
             // dengan garis tepi, bagian dalam = x + sw + 1 .. x + w - sw - 1
-            int in0 = (int)ceilf(x + sw / 2 + 1.0f), in1 = (int)floorf(x + w - sw / 2 - 1.0f);
+            int in0 = (int)ceil(x + sw / 2 + 1.0f), in1 = (int)floor(x + w - sw / 2 - 1.0f);
             if (in1 > in0 && fillA > 0) { int a0 = in0 < x0 ? x0 : in0, a1 = in1 > x1 ? x1 : in1; for (int px = a0; px < a1; ++px) blendPx(d + px, fr, fg, fb, fillA); }
             for (int side = 0; side < 2; ++side) {
                 int s0 = side ? (in1 > x0 ? in1 : x0) : x0, s1 = side ? x1 : (in0 < x1 ? in0 : x1);
                 for (int px = s0; px < s1; ++px) {
                     float sd = sdRR(px + 0.5f, fy, cx, cy, hx, hy, rad);
                     if (fillA > 0) { float cf = clamp01(0.5f - sd); blendPx(d + px, fr, fg, fb, (int)(cf * fillA)); }
-                    if (strokeA > 0 && sw > 0) { float cs = clamp01(sw / 2 + 0.5f - fabsf(sd)); blendPx(d + px, sr, sg, sb, (int)(cs * strokeA)); }
+                    if (strokeA > 0 && sw > 0) { float cs = clamp01(sw / 2 + 0.5f - fabs(sd)); blendPx(d + px, sr, sg, sb, (int)(cs * strokeA)); }
                 }
             }
             continue;
@@ -73,15 +73,15 @@ void cvRRect(Canvas& c, float x, float y, float w, float h, float rad,
         for (int px = xa; px < xb; ++px) {
             float sd = sdRR(px + 0.5f, fy, cx, cy, hx, hy, rad);
             if (fillA > 0) { float cf = clamp01(0.5f - sd); if (cf > 0) blendPx(d + px, fr, fg, fb, (int)(cf * fillA)); }
-            if (strokeA > 0 && sw > 0) { float cs = clamp01(sw / 2 + 0.5f - fabsf(sd)); if (cs > 0) blendPx(d + px, sr, sg, sb, (int)(cs * strokeA)); }
+            if (strokeA > 0 && sw > 0) { float cs = clamp01(sw / 2 + 0.5f - fabs(sd)); if (cs > 0) blendPx(d + px, sr, sg, sb, (int)(cs * strokeA)); }
         }
     }
 }
 
 void cvLine(Canvas& c, float x0, float y0, float x1, float y1, unsigned rgb, int alpha, float width) {
     float pad = width / 2 + 1.5f;
-    int bx0 = (int)floorf((x0 < x1 ? x0 : x1) - pad), bx1 = (int)ceilf((x0 > x1 ? x0 : x1) + pad);
-    int by0 = (int)floorf((y0 < y1 ? y0 : y1) - pad), by1 = (int)ceilf((y0 > y1 ? y0 : y1) + pad);
+    int bx0 = (int)floor((x0 < x1 ? x0 : x1) - pad), bx1 = (int)ceil((x0 > x1 ? x0 : x1) + pad);
+    int by0 = (int)floor((y0 < y1 ? y0 : y1) - pad), by1 = (int)ceil((y0 > y1 ? y0 : y1) + pad);
     if (bx0 < 0) bx0 = 0; if (by0 < 0) by0 = 0; if (bx1 > c.w) bx1 = c.w; if (by1 > c.h) by1 = c.h;
     float vx = x1 - x0, vy = y1 - y0, l2 = vx * vx + vy * vy;
     int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
@@ -89,7 +89,7 @@ void cvLine(Canvas& c, float x0, float y0, float x1, float y1, unsigned rgb, int
         float qx = px + 0.5f - x0, qy = py + 0.5f - y0;
         float t = l2 > 0 ? (qx * vx + qy * vy) / l2 : 0; if (t < 0) t = 0; if (t > 1) t = 1;
         float dx = qx - t * vx, dy = qy - t * vy;
-        float cv = clamp01(width / 2 + 0.5f - sqrtf(dx * dx + dy * dy));
+        float cv = clamp01(width / 2 + 0.5f - sqrt(dx * dx + dy * dy));
         if (cv > 0) blendPx(c.px + py * c.stride + px, r, g, b, (int)(cv * alpha));
     }
 }
