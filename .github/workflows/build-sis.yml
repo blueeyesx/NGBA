@@ -128,6 +128,11 @@ jobs:
             ls -ld "$EPOCROOT/epoc32/tools/perl" || true
             echo "--- bldmake ($edition) ---"
             bldmake bldfiles 2>&1 | tee "$OUT/logs/$edition-bldmake.log"
+            # Generate project-specific GCCE makefiles first. Recursive GNU make
+            # can bypass the PATH wrapper, so patch every generated recipe directly.
+            abld makefile gcce 2>&1 | tee "$OUT/logs/$edition-makefile.log"
+            find "$EPOCROOT/epoc32/build" -type f \\( -name '*.make' -o -name '*.gcce' \\) -print0 |
+              xargs -0 -r sed -i -E 's#(^|[[:space:]])perl([[:space:]]+-S[[:space:]]+makmake[.]pl)#\\1/usr/bin/perl\\2#g'
             if ! abld build gcce urel 2>&1 | tee "$OUT/logs/$edition-abld.log"; then
               echo "::error::abld gagal untuk $edition (lihat artifact build-logs)"; exit 1
             fi
