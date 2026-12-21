@@ -38,7 +38,7 @@ SOURCEPATH      ..\mgba\src\gb
 SOURCE          audio.c
 
 SOURCEPATH      ..\mgba\src\gba
-SOURCE          audio.c bios.c cheats.c core.c dma.c gba.c hle-bios.c input.c io.c memory.c overrides.c savedata.c serialize.c sharkport.c sio.c timer.c video.c
+SOURCE          gba-audio.c bios.c gba-cheats.c gba-core.c dma.c gba.c hle-bios.c gba-input.c io.c gba-memory.c overrides.c savedata.c gba-serialize.c sharkport.c sio.c timer.c video.c
 
 SOURCEPATH      ..\mgba\src\gba\cart
 SOURCE          ereader.c gpio.c matrix.c vfame.c
@@ -47,7 +47,7 @@ SOURCEPATH      ..\mgba\src\gba\cheats
 SOURCE          codebreaker.c gameshark.c parv3.c
 
 SOURCEPATH      ..\mgba\src\gba\renderers
-SOURCE          cache-set.c common.c software-bg.c software-mode0.c software-obj.c video-software.c
+SOURCE          gba-cache-set.c common.c software-bg.c software-mode0.c software-obj.c video-software.c
 
 SOURCEPATH      ..\mgba\src\gba\sio
 SOURCE          gbp.c joybus.c
