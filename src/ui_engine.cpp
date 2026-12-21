@@ -236,7 +236,7 @@ struct NgbaUi::Impl {
         char bios[300], saves[300]; sprintf(bios, "%s/bios", base); sprintf(saves, "%s/saves", base);
         pl->MakeDirs(bios); pl->MakeDirs(saves);
         Apply();
-        if (!Emu::Get().Load(path, bios, saves)) { snprintf(listMsg, sizeof(listMsg), "Gagal: %s", Emu::Get().Error()); pl->Invalidate(); return; }
+        if (!Emu::Get().Load(path, bios, saves)) { strcpy(listMsg, "Gagal: "); strncat(listMsg, Emu::Get().Error(), sizeof(listMsg) - strlen(listMsg) - 1); pl->Invalidate(); return; }
         mode = MODE_GAME; menuOpen = false; keyMask = 0; fpsT = 0; fpsText[0] = 0; fpsRun = fpsDraw = 0; nextDraw = 0;
         t0 = pl->NowUs(); next = 0; lastFc = Emu::Get().FrameCount();
         PushButtons(); pl->SetTimer(1); pl->Invalidate();
