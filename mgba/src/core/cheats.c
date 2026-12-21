@@ -9,6 +9,11 @@
 #include <mgba-util/string.h>
 #include <mgba-util/vfs.h>
 
+// libc Symbian (Open C) mendefinisikan makro remove(x); itu bentrok dengan anggota struct 'remove' milik mGBA.
+#ifdef remove
+#undef remove
+#endif
+
 #define MAX_LINE_LENGTH 512
 #define MAX_CHEATS 1000
 
