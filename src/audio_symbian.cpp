@@ -5,8 +5,9 @@
 #include "audio.h"
 #include "emu.h"
 #include <e32base.h>
-#include <MdaAudioOutputStream.h>
-#include <MdaAudioSamplePlayer.h>
+// Nama berkas header SDK huruf kecil semua; Linux (CI) membedakan huruf besar/kecil.
+#include <mdaaudiooutputstream.h>
+#include <mdaaudiosampleplayer.h>
 
 class CNgbaAudio : public CBase, public MMdaAudioOutputStreamCallback {
 public:
