@@ -74,3 +74,5 @@ jobs:
           fi
           git commit -m "Extract NGBA native source archive"
           git push origin HEAD:main
+
+# Trigger extraction workflow
