@@ -14,7 +14,7 @@ bool Emu::Load(const char* rom, const char* biosDir, const char* saveDir) {
     Unload();
     m_err[0] = 0;
     copyStr(m_rom, rom, sizeof(m_rom)); copyStr(m_saveDir, saveDir, sizeof(m_saveDir));
-    char bios[320]; snprintf(bios, sizeof(bios), "%s/gba_bios.bin", biosDir);
+    char bios[320]; copyStr(bios, biosDir, sizeof(bios)); strncat(bios, "/gba_bios.bin", sizeof(bios) - strlen(bios) - 1);
     FILE* f = fopen(bios, "rb"); bool haveBios = f != 0; if (f) fclose(f);
     int rc = ngba_load(rom, haveBios ? bios : 0, saveDir, m_skipBios ? 1 : 0, m_rate);
     if (rc != 0) { copyStr(m_err, ngba_error(), sizeof(m_err)); return false; }
@@ -69,7 +69,13 @@ void Emu::RunFrame() {
 void Emu::StatePath(int slot, char* out, int cap) const {
     const char* bn = m_rom; for (const char* p = m_rom; *p; ++p) if (*p == '/' || *p == '\\') bn = p + 1;
     int n = (int)strlen(bn); const char* dot = strrchr(bn, '.'); if (dot) n = (int)(dot - bn);
-    snprintf(out, cap, "%s/%.*s.ss%d", m_saveDir, n, bn, slot);
+    if (n > 255) n = 255;
+    char name[256]; strncpy(name, bn, n); name[n] = 0;
+    copyStr(out, m_saveDir, cap);
+    if ((int)strlen(out) < cap - 1) strncat(out, "/", cap - strlen(out) - 1);
+    if ((int)strlen(out) < cap - 1) strncat(out, name, cap - strlen(out) - 1);
+    char suffix[16]; sprintf(suffix, ".ss%d", slot);
+    if ((int)strlen(out) < cap - 1) strncat(out, suffix, cap - strlen(out) - 1);
 }
 bool Emu::SaveState(int slot) { char p[360]; StatePath(slot, p, sizeof(p)); return m_running && ngba_save_state(p); }
 bool Emu::LoadState(int slot) {
