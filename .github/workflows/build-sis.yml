@@ -1,0 +1,117 @@
+name: Build NGBA SIS (S60v3 FP1 + FP2)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "mgba/**"
+      - "group/**"
+      - "data/**"
+      - ".github/workflows/build-sis.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout NGBA
+        uses: actions/checkout@v4
+
+      - name: Install host dependencies
+        shell: bash
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential gcc g++ make perl flex bison zlib1g-dev \
+            unzip curl unshield libc6:i386 libstdc++6:i386
+
+      - name: Set up RetroSym S60v3 toolchain (FP1 + FP2)
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/RetroSym/symbian-s60v3-toolchain.git "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          cd "$RUNNER_TEMP/symbian-s60v3-toolchain"
+          WITH_FP1=1 sh setup.sh
+
+      - name: Build FP1 and FP2 binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOOLCHAIN="$RUNNER_TEMP/symbian-s60v3-toolchain"
+          OUT="$RUNNER_TEMP/ngba-build"
+          mkdir -p "$OUT"
+
+          build_one() {
+            edition="$1"
+            envfile="$2"
+            work="$RUNNER_TEMP/ngba-$edition"
+            mkdir -p "$work"
+            cp -a "$GITHUB_WORKSPACE/." "$work/"
+            cd "$work"
+
+            # Use a clean, edition-specific build tree. abld writes SDK-specific
+            # generated files into group/, so FP1 and FP2 must not share it.
+            source "$TOOLCHAIN/$envfile"
+            cd group
+            bldmake bldfiles
+            abld build gcce urel
+
+            mkdir -p "$OUT/$edition/sys/bin" \
+                     "$OUT/$edition/resource/apps" \
+                     "$OUT/$edition/private/10003a3f/import/apps"
+            cp "$EPOCROOT/epoc32/release/gcce/urel/NGBA.exe" \
+               "$OUT/$edition/sys/bin/NGBA.exe"
+            cp "$EPOCROOT/epoc32/data/z/resource/apps/NGBA.rsc" \
+               "$OUT/$edition/resource/apps/NGBA.rsc"
+            cp "$EPOCROOT/epoc32/data/z/private/10003a3f/apps/NGBA_reg.rsc" \
+               "$OUT/$edition/private/10003a3f/import/apps/NGBA_reg.rsc"
+            test -s "$OUT/$edition/sys/bin/NGBA.exe"
+            test -s "$OUT/$edition/resource/apps/NGBA.rsc"
+            test -s "$OUT/$edition/private/10003a3f/import/apps/NGBA_reg.rsc"
+          }
+
+          build_one FP1 env-fp1.sh
+          build_one FP2 env.sh
+
+      - name: Package SIS files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/lonetwin/ensymble.git "$RUNNER_TEMP/ensymble"
+          mkdir -p "$RUNNER_TEMP/ngba-pack"
+          cp -a "$RUNNER_TEMP/ngba-build/." "$RUNNER_TEMP/ngba-pack/"
+          docker run --rm \
+            -v "$RUNNER_TEMP/ngba-pack:/work" \
+            -v "$RUNNER_TEMP/ensymble:/ensymble:ro" \
+            -w /work \
+            python:2.7-slim-bullseye \
+            bash -lc '
+              apt-get update -qq &&
+              apt-get install -y -qq --no-install-recommends openssl ca-certificates >/dev/null &&
+              python /ensymble/ensymble.py simplesis \
+                --uid=0xE7B3A1C5 --version=1.0.0 --lang=EN \
+                --caption=NGBA --vendor=NRetro FP1 NGBA-S60v3-FP1.sis &&
+              python /ensymble/ensymble.py simplesis \
+                --uid=0xE7B3A1C5 --version=1.0.0 --lang=EN \
+                --caption=NGBA --vendor=NRetro FP2 NGBA-S60v3-FP2.sis
+            '
+          mkdir -p "$RUNNER_TEMP/ngba-build/packages"
+          cp "$RUNNER_TEMP/ngba-pack/NGBA-S60v3-FP1.sis" "$RUNNER_TEMP/ngba-build/packages/"
+          cp "$RUNNER_TEMP/ngba-pack/NGBA-S60v3-FP2.sis" "$RUNNER_TEMP/ngba-build/packages/"
+          ls -lh "$RUNNER_TEMP/ngba-build/packages/"
+
+      - name: Upload SIS packages and binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: NGBA-S60v3-FP1-FP2
+          path: |
+            ${{ runner.temp }}/ngba-build/packages/*.sis
+            ${{ runner.temp }}/ngba-build/FP1/sys/bin/NGBA.exe
+            ${{ runner.temp }}/ngba-build/FP2/sys/bin/NGBA.exe
+          if-no-files-found: error
+          retention-days: 30
