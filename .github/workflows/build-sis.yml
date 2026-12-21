@@ -156,7 +156,7 @@ jobs:
             if grep -RInE '(^|[^[:alnum:]_./-])perl[[:space:]]' "$EPOCROOT/epoc32/build" --include='*.make' --include='*.gcce' | head -20; then
               echo "::error::masih ada pemanggilan perl tanpa path absolut"; exit 1
             fi
-            if ! abld build gcce urel 2>&1 | tee "$OUT/logs/$edition-abld.log"; then
+            if ! abld build -keepgoing gcce urel 2>&1 | tee "$OUT/logs/$edition-abld.log"; then
               echo "::error::abld gagal untuk $edition (lihat artifact build-logs)"; exit 1
             fi
             if grep -qiE "(^|[^a-z])error[: ]|\*\*\* \[|No rule to make target" "$OUT/logs/$edition-abld.log"; then
