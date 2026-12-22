@@ -57,8 +57,13 @@ typedef intptr_t ssize_t;
 #define lseek _lseek
 #define O_ACCMODE (O_RDONLY|O_WRONLY|O_RDWR)
 #else
-/* Symbian GCCE exposes ssize_t through sys/types.h, not unistd.h. */
+/* Symbian GCCE's libc headers may omit ssize_t even when sys/types.h exists. */
 #include <sys/types.h>
+#if defined(__SYMBIAN32__) && !defined(__ssize_t_defined) && !defined(_SSIZE_T_DEFINED) && !defined(_SSIZE_T)
+typedef int ssize_t;
+#define __ssize_t_defined 1
+#define _SSIZE_T_DEFINED 1
+#endif
 #include <strings.h>
 #include <unistd.h>
 #include <sys/time.h>
