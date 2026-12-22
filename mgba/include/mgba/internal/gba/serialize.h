@@ -415,7 +415,7 @@ struct GBASerializedState {
 	uint8_t wram[SIZE_WORKING_RAM];
 };
 
-static_assert(sizeof(struct GBASerializedState) == 0x61000, "GBA savestate struct sized wrong");
+typedef char GBASerializedStateSizeCheck[(sizeof(struct GBASerializedState) == 0x61000) ? 1 : -1];
 
 struct VDir;
 
