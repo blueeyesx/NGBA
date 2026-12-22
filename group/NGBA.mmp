@@ -27,9 +27,10 @@ SYSTEMINCLUDE   \epoc32\include\libc
 SYSTEMINCLUDE   \epoc32\include\stdapis
 SYSTEMINCLUDE   ..\mgba\include
 SYSTEMINCLUDE   ..\mgba\src
+SYSTEMINCLUDE   ..\src\compat
 
 SOURCEPATH      ..\src
-SOURCE          ngba_app.cpp ui_engine.cpp canvas.cpp emu.cpp filters.cpp audio_symbian.cpp audio_stub.cpp ngba_glue.c
+SOURCE          ngba_app.cpp ui_engine.cpp canvas.cpp emu.cpp filters.cpp audio_symbian.cpp audio_stub.cpp ngba_glue.c ngba_compat.c
 
 SOURCEPATH      ..\mgba\src\arm
 SOURCE          arm.c decoder-arm.c decoder-thumb.c decoder.c isa-arm.c isa-thumb.c
