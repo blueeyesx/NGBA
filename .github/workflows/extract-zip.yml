@@ -1,6 +1,10 @@
 name: Extract NGBA ZIP
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/extract-zip.yml'
   workflow_dispatch:
 
 permissions:
