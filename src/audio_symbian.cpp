@@ -46,6 +46,8 @@ private:
         iBuf[1] = HBufC8::NewL(iChunk * 4);
         iStream = CMdaAudioOutputStream::NewL(*this);
         TMdaAudioDataSettings settings;
+        settings.iChannels = TMdaAudioDataSettings::EChannelsStereo;
+        settings.iSampleRate = RateConst(iRate);
         iStream->Open(&settings);
     }
     static TInt RateConst(TInt hz) {
