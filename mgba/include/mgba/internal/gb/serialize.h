@@ -487,7 +487,7 @@ struct GBSerializedState {
 };
 #pragma pack(pop)
 
-static_assert(sizeof(struct GBSerializedState) == 0x11800, "GB savestate struct sized wrong");
+typedef char GBSerializedStateSizeCheck[(sizeof(struct GBSerializedState) == 0x11800) ? 1 : -1];
 
 bool GBDeserialize(struct GB* gb, const struct GBSerializedState* state);
 void GBSerialize(struct GB* gb, struct GBSerializedState* state);
