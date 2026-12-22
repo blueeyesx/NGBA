@@ -5,6 +5,7 @@
 #include "audio.h"
 #include "emu.h"
 #include <e32base.h>
+#include <Mda\Common\Audio.h>
 #include <mdaaudiooutputstream.h>
 #include <mdaaudiosampleplayer.h>
 
