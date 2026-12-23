@@ -10,6 +10,25 @@
 #include <stdlib.h>
 #include <string.h>
 
+// ---------------- log startup (diagnosa) ----------------
+// Menulis ke C:\Data\NGBA\boot.txt. Tidak butuh cleanup stack, aman dipanggil dari E32Main.
+static void BootLog(const char* aStep, TBool aReset = EFalse) {
+    RFs fs; if (fs.Connect() != KErrNone) return;
+    _LIT(KDir, "C:\\Data\\NGBA\\");
+    _LIT(KFile, "C:\\Data\\NGBA\\boot.txt");
+    fs.MkDirAll(KDir);
+    RFile f;
+    TInt err = aReset ? KErrNotFound : f.Open(fs, KFile, EFileWrite);
+    if (err != KErrNone) err = f.Replace(fs, KFile, EFileWrite);
+    if (err == KErrNone) {
+        TInt pos = 0; f.Seek(ESeekEnd, pos);
+        f.Write(TPtrC8((const TUint8*)aStep));
+        _LIT8(KEol, "\r\n"); f.Write(KEol);
+        f.Flush(); f.Close();
+    }
+    fs.Close();
+}
+
 // ---------------- timer ----------------
 class CTicker : public CTimer {
 public:
@@ -45,7 +64,14 @@ CNgbaView::~CNgbaView() {
     iFs.Close();
 }
 
-void CNgbaView::Start() { iStarted = ETrue; iUi->Init(); iUi->Resize(Size().iWidth, Size().iHeight); Invalidate(); }
+void CNgbaView::Start() {
+    iStarted = ETrue;
+    BootLog(iUi ? "5 Init mulai" : "5 iUi NULL");
+    iUi->Init();
+    BootLog("8 Init selesai");
+    iUi->Resize(Size().iWidth, Size().iHeight); Invalidate();
+    BootLog("9 Start selesai");
+}
 void CNgbaView::Shutdown() { if (iStarted) { iStarted = EFalse; iUi->Shutdown(); } }
 
 void CNgbaView::ReleaseFonts() {
@@ -91,7 +117,10 @@ void CNgbaView::RenderIfDirty() {
 
 void CNgbaView::Draw(const TRect&) const {
     CNgbaView* self = const_cast<CNgbaView*>(this);
+    static TBool first = ETrue;
+    if (first) BootLog("10 Draw pertama");
     self->RenderIfDirty();
+    if (first) { first = EFalse; BootLog(iBmp ? "11 Render selesai" : "11 bitmap NULL"); }
     CWindowGc& gc = SystemGc();
     if (iBmp) gc.BitBlt(TPoint(0, 0), iBmp); else { gc.SetBrushColor(KRgbBlack); gc.Clear(); }
 }
@@ -229,11 +258,13 @@ static void SortGames(Game* g, int n) {           // urut judul (tidak peka huru
 }
 
 int CNgbaView::ScanGames(Game* out, int max) {
+    BootLog("6 ScanGames mulai");
     int n = 0;
     AddDir(_L("E:\\GBA\\"), out, n, max); AddDir(_L("E:\\GBA\\roms\\"), out, n, max);
     AddDir(_L("F:\\GBA\\"), out, n, max); AddDir(_L("F:\\GBA\\roms\\"), out, n, max);
     AddDir(_L("C:\\Data\\GBA\\"), out, n, max);
     SortGames(out, n);
+    BootLog("7 ScanGames selesai");
     return n;
 }
 
@@ -262,10 +293,13 @@ void CNgbaView::HandleScan(TInt aScan, TBool aDown, TBool aRepeat) {
 
 // ---------------- AppUi ----------------
 void CNgbaAppUi::ConstructL() {
+    BootLog("2 AppUi ConstructL");
     BaseConstructL(EAknEnableSkin);
+    BootLog("3 BaseConstructL selesai");
     if (StatusPane()) StatusPane()->MakeVisible(EFalse);
     if (Cba()) Cba()->MakeVisible(EFalse);
     iView = CNgbaView::NewL(ApplicationRect());
+    BootLog("4 View dibuat");
     AddToStackL(iView);
     iView->Start();
 }
@@ -306,4 +340,7 @@ CApaDocument* CNgbaApp::CreateDocumentL() { return new (ELeave) CNgbaDocument(*t
 TUid CNgbaApp::AppDllUid() const { return KNgbaUid; }
 
 LOCAL_C CApaApplication* NewApplication() { return new CNgbaApp; }
-GLDEF_C TInt E32Main() { return EikStart::RunApplication(NewApplication); }
+GLDEF_C TInt E32Main() {
+    BootLog("1 E32Main", ETrue);
+    return EikStart::RunApplication(NewApplication);
+}
