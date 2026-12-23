@@ -26,6 +26,7 @@ public:
     void OnTick();
     // IPlatform
     int  ScanGames(Game* out, int max);
+    void LoadCover(Game& g);
     void DrawText(Canvas& c, int x, int y, int w, int h, int align, const char* s, int px, bool bold, unsigned rgb);
     int  TextWidth(const char* s, int px, bool bold);
     void SetOrientation(int mode);

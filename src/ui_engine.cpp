@@ -73,11 +73,11 @@ struct NgbaUi::Impl {
     Impl(IPlatform* p) : pl(p), W(240), H(160), mode(MODE_LIST), orient(0), ngames(0), pos(0), target(0),
         showFps(false), showLog(false), skipBios(true), audioOn(true), autoSkip(true), skip(1), slot(1), view(0), vol(100),
         rateIdx(2), filter(0), fpsLock(0), nmap(0), t0(0), next(0), lastFc(0), fpsRun(0), fpsDraw(0), fpsT(0),
-        fimg(0), fimgW(0), fimgH(0), fimgEff(-1), fimgTw(0), fimgTh(0), fimgFc(0), nextDraw(0), keyMask(0),
+        fimg(0), fimgW(0), fimgH(0), fimgEff(-1), fimgTw(0), fimgTh(0), fimgFc(0), nextDraw(0), keyMask(0), bg(0),
         menuOpen(false), page(0), sel(0), waitAct(-1), nitems(0) {
         listMsg[0] = 0; msg[0] = 0; fpsText[0] = 0; DefaultKeys();
     }
-    ~Impl() { for (int i = 0; i < ngames; ++i) free(games[i].cover.px); free(fimg); }
+    ~Impl() { for (int i = 0; i < ngames; ++i) free(games[i].cover.px); free(fimg); free(bg); }
 
     // ---------- teks ----------
     void elide(const char* s, int px, bool bold, int maxw, char* out, int cap) {
@@ -136,6 +136,36 @@ struct NgbaUi::Impl {
         c.SetSkipBios(skipBios); c.SetFrameskip(autoSkip, skip, fpsLock);
     }
 
+    // ---------- memori sampul ----------
+    static int CoverBytes(const Game& g) { return g.cover.px ? g.cover.w * g.cover.h * 2 : 0; }
+    void DropCover(Game& g) { free(g.cover.px); g.cover.px = 0; g.cover.w = g.cover.h = 0; g.coverState = 0; }
+    void TryCover(Game& g) { pl->LoadCover(g); g.coverState = g.cover.px ? 1 : 2; }
+    // Saat start: muat dari awal daftar sampai batas RAM hampir penuh.
+    void PreloadCovers() {
+        int total = 0;
+        for (int i = 0; i < ngames && total + COVER_MAX_BYTES <= COVER_BUDGET; ++i) { TryCover(games[i]); total += CoverBytes(games[i]); }
+    }
+    // Muat paling banyak satu sampul di sekitar pilihan; lepas yang paling jauh bila lewat batas.
+    bool LoadNearCover() {
+        if (ngames == 0) return false;
+        int ci = (int)floor(pos + 0.5f);
+        for (int k = 0; k < 7; ++k) {
+            int i = ci + ((k & 1) ? (k + 1) / 2 : -(k / 2));
+            if (i < 0 || i >= ngames || games[i].coverState != 0) continue;
+            TryCover(games[i]); TrimCovers(ci); return true;
+        }
+        return false;
+    }
+    void TrimCovers(int ci) {
+        int total = 0; for (int i = 0; i < ngames; ++i) total += CoverBytes(games[i]);
+        while (total > COVER_BUDGET) {
+            int far = -1, best = 3;   // sampul yang terlihat (jarak <= 3) tidak pernah dilepas
+            for (int i = 0; i < ngames; ++i) { int d = i > ci ? i - ci : ci - i; if (games[i].cover.px && d > best) { best = d; far = i; } }
+            if (far < 0) break;
+            total -= CoverBytes(games[far]); DropCover(games[far]);
+        }
+    }
+
     // ---------- coverflow ----------
     void DrawList(Canvas& c) {
         cvFill(c, 0, 0, c.w, c.h, 0);
@@ -143,8 +173,15 @@ struct NgbaUi::Impl {
         float ex = (float)(W - 8 - er_w), ey = (float)(H - 8 - er_h);
         cvRRect(c, ex, ey, (float)er_w, (float)er_h, 10, RGB(255, 255, 255), 28, RGB(255, 255, 255), 110, 1.5f);
         { float ccx = ex + er_w / 2.0f, ccy = ey + er_h / 2.0f, k = (float)SC(11) < 6 ? 6.0f : (float)SC(11);
-          cvLine(c, ccx - k, ccy + k, ccx + k, ccy - k, RGB(255, 255, 255), 255, 3); cvLine(c, ccx - 1, ccy - k, ccx + k, ccy - k, RGB(255, 255, 255), 255, 3);
-          cvLine(c, ccx + k, ccy - k, ccx + k, ccy + 1, RGB(255, 255, 255), 255, 3); }
+          // ikon "back" melengkung ala Android
+          unsigned wh = RGB(255, 255, 255);
+          float tx = ccx - k * 1.15f, top = ccy - k * 0.35f, r = k * 0.65f, mx = ccx + k * 0.5f, my = top + r;
+          cvLine(c, tx, top, tx + k * 0.65f, top - k * 0.65f, wh, 255, 3); cvLine(c, tx, top, tx + k * 0.65f, top + k * 0.65f, wh, 255, 3);
+          cvLine(c, tx, top, mx, top, wh, 255, 3);
+          float px = mx, py = top;
+          for (int s = 1; s <= 10; ++s) { float a = -1.5708f + 3.14159f * s / 10.0f, nx = mx + r * (float)cos(a), ny = my + r * (float)sin(a);
+              cvLine(c, px, py, nx, ny, wh, 255, 3); px = nx; py = ny; }
+          cvLine(c, px, py, ccx - k * 0.5f, py, wh, 255, 3); }
         if (ngames == 0) {
             text(c, 0, 0, W, H, AL_HCENTER | AL_VCENTER, "Tidak ada game.", SCF(20), false, RGB(255, 255, 255));
             text(c, 0, SCF(26), W, H, AL_HCENTER | AL_VCENTER, "Taruh .gba di E:\\GBA\\ atau C:\\Data\\GBA\\", SCF(20), false, RGB(255, 255, 255));
@@ -192,6 +229,17 @@ struct NgbaUi::Impl {
     }
 
     // ---------- game ----------
+    // Saat menu terbuka game diam, jadi latar gelapnya cukup digambar sekali.
+    unsigned short* bg; int bgKey[9];
+    void DrawMenuBack(Canvas& c) {
+        int key[9] = { c.w, c.h, view, filter, orient, showFps, showLog, skip, (int)Emu::Get().FrameCount() };
+        size_t bytes = (size_t)c.stride * c.h * 2;
+        if (bg && !memcmp(key, bgKey, sizeof(key))) { memcpy(c.px, bg, bytes); return; }
+        DrawGame(c); cvBlend(c, 0, 0, c.w, c.h, 0, 170);
+        DropBack(); bg = (unsigned short*)malloc(bytes);
+        if (bg) { memcpy(bg, c.px, bytes); memcpy(bgKey, key, sizeof(key)); }
+    }
+    void DropBack() { free(bg); bg = 0; }
     void TargetRect(int sw, int sh, int* x, int* y, int* w, int* h) {
         if (view == 4) { *x = 0; *y = 0; *w = W; *h = H; return; }
         int tw = sw, th = sh;
@@ -242,6 +290,7 @@ struct NgbaUi::Impl {
         PushButtons(); pl->SetTimer(1); pl->Invalidate();
     }
     void StopGame() {
+        DropBack();
         pl->SetTimer(0); keyMask = 0; PushButtons(); Emu::Get().Unload(); mode = MODE_LIST; menuOpen = false; pl->Invalidate();
     }
     void GameTick() {
@@ -408,7 +457,6 @@ struct NgbaUi::Impl {
     }
     void DrawMenu(Canvas& c) {
         if (!menuOpen || nitems == 0) return;
-        cvBlend(c, 0, 0, c.w, c.h, 0, 170);
         int px0 = rx[0], py0 = ry[0], px1 = rx[0] + rw[0], py1 = ry[0] + rh[0];
         for (int i = 0; i < nitems; ++i) { if (rx[i] < px0) px0 = rx[i]; if (ry[i] < py0) py0 = ry[i]; if (rx[i] + rw[i] > px1) px1 = rx[i] + rw[i]; if (ry[i] + rh[i] > py1) py1 = ry[i] + rh[i]; }
         int panX = px0 - SC(8), panY = py0 - SC(34), panW = (px1 - px0) + 2 * SC(8), panH = (py1 - py0) + SC(34) + SC(10);
@@ -452,8 +500,8 @@ struct NgbaUi::Impl {
     }
     void ListTick() {
         float d = target - pos;
-        if (fabs(d) < 0.01f) { pos = target; pl->SetTimer(0); pl->Invalidate(); return; }
-        pos += d * 0.3f; pl->Invalidate(); pl->SetTimer(33);
+        if (fabs(d) < 0.01f) { pos = target; bool more = LoadNearCover(); pl->SetTimer(more ? 33 : 0); pl->Invalidate(); return; }
+        pos += d * 0.3f; LoadNearCover(); pl->Invalidate(); pl->SetTimer(33);
     }
 };
 
@@ -461,6 +509,7 @@ NgbaUi::NgbaUi(IPlatform* p) : d(new Impl(p)) {}
 NgbaUi::~NgbaUi() { delete d; }
 void NgbaUi::Init() {
     d->Load(); d->ngames = d->pl->ScanGames(d->games, MAX_GAMES); d->pos = d->target = 0;
+    d->PreloadCovers();
     d->pl->SetOrientation(d->orient); d->Apply();
 }
 bool NgbaUi::Flip() const { return d->orient == 3 || d->orient == 4; }
@@ -487,5 +536,6 @@ void NgbaUi::Key(int code, bool down, bool repeat) {
 void NgbaUi::Tick() { if (d->mode == MODE_GAME) d->GameTick(); else d->ListTick(); }
 void NgbaUi::Render(Canvas& c) {
     if (d->mode == MODE_LIST && !d->menuOpen) d->DrawList(c);
-    else { d->DrawGame(c); d->DrawMenu(c); }
+    else if (d->menuOpen && d->nitems) { d->DrawMenuBack(c); d->DrawMenu(c); }
+    else { d->DropBack(); d->DrawGame(c); }
 }

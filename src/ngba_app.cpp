@@ -242,7 +242,6 @@ void CNgbaView::AddDir(const TDesC& aDir, Game* out, int& n, int max) {
         TInt dot = e.iName.LocateReverse('.'); TPtrC base = e.iName.Left(dot > 0 ? dot : e.iName.Length());
         TBuf8<64> t8; t8.Copy(base.Left(63)); for (TInt k = 0; k < t8.Length(); ++k) if (t8[k] == '_') t8[k] = ' ';
         memcpy(g.title, t8.Ptr(), t8.Length()); g.title[t8.Length()] = 0;
-        LoadCover(aDir, base, g);
         ++n;
     }
     delete dir;
@@ -255,6 +254,15 @@ static int CmpNoCase(const char* a, const char* b) {
 static void SortGames(Game* g, int n) {           // urut judul (tidak peka huruf besar/kecil), sisip sederhana
     for (int i = 1; i < n; ++i) { Game t = g[i]; int j = i - 1;
         while (j >= 0 && CmpNoCase(g[j].title, t.title) > 0) { g[j + 1] = g[j]; --j; } g[j + 1] = t; }
+}
+
+// sampul dimuat sesuai kebutuhan: folder dan nama dasar diambil dari path game
+void CNgbaView::LoadCover(Game& g) {
+    TFileName full; ToDes(g.path, full);
+    TInt slash = full.LocateReverse('\\'); if (slash < 0) return;
+    TPtrC dir = full.Left(slash + 1); TPtrC name = full.Mid(slash + 1);
+    TInt dot = name.LocateReverse('.');
+    LoadCover(dir, name.Left(dot > 0 ? dot : name.Length()), g);
 }
 
 int CNgbaView::ScanGames(Game* out, int max) {

@@ -11,6 +11,17 @@ static inline void blendPx(unsigned short* d, int r, int g, int b, int a) {   //
     *d = pk(dr + ((r - dr) * a >> 8), dg + ((g - dg) * a >> 8), db + ((b - db) * a >> 8));
 }
 
+// isi satu baris dengan warna tetap. Hasil blend piksel terakhir dipakai ulang (latar banyak yang rata).
+static void span(unsigned short* d, int n, int r, int g, int b, int a) {
+    if (n <= 0 || a <= 0) return;
+    if (a >= 255) { unsigned short v = pk(r, g, b); while (n--) *d++ = v; return; }
+    unsigned short in = *d, out = in; blendPx(&out, r, g, b, a);
+    for (; n > 0; --n, ++d) {
+        if (*d != in) { in = *d; out = in; blendPx(&out, r, g, b, a); }
+        *d = out;
+    }
+}
+
 void cvFill(Canvas& c, int x, int y, int w, int h, unsigned rgb) {
     if (x < 0) { w += x; x = 0; } if (y < 0) { h += y; y = 0; }
     if (x + w > c.w) w = c.w - x; if (y + h > c.h) h = c.h - y;
@@ -25,7 +36,7 @@ void cvBlend(Canvas& c, int x, int y, int w, int h, unsigned rgb, int a) {
     if (x + w > c.w) w = c.w - x; if (y + h > c.h) h = c.h - y;
     if (w <= 0 || h <= 0 || a <= 0) return;
     int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
-    for (int j = 0; j < h; ++j) { unsigned short* d = c.px + (y + j) * c.stride + x; for (int i = 0; i < w; ++i) blendPx(d + i, r, g, b, a); }
+    for (int j = 0; j < h; ++j) { unsigned short* d = c.px + (y + j) * c.stride + x; span(d, w, r, g, b, a); }
 }
 
 static inline float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
@@ -35,7 +46,7 @@ static inline float sdRR(float px, float py, float cx, float cy, float hx, float
     float qx = fabs(px - cx) - (hx - rad), qy = fabs(py - cy) - (hy - rad);
     float ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
     float m = qx > qy ? qx : qy; if (m > 0) m = 0;
-    return sqrt(ox * ox + oy * oy) + m - rad;
+    return (ox == 0 ? oy : (oy == 0 ? ox : (float)sqrt(ox * ox + oy * oy))) + m - rad;
 }
 
 void cvRRect(Canvas& c, float x, float y, float w, float h, float rad,
@@ -48,32 +59,28 @@ void cvRRect(Canvas& c, float x, float y, float w, float h, float rad,
     if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > c.w) x1 = c.w; if (y1 > c.h) y1 = c.h;
     int fr = (fillRgb >> 16) & 255, fg = (fillRgb >> 8) & 255, fb = fillRgb & 255;
     int sr = (strokeRgb >> 16) & 255, sg = (strokeRgb >> 8) & 255, sb = strokeRgb & 255;
-    float band = rad + pad + 1;                         // baris "sederhana": hanya tepi kiri/kanan yang perlu jarak
+    // Hanya kolom dekat sisi kiri/kanan yang butuh hitungan jarak per piksel.
+    // Di bagian tengah, jaraknya sama untuk satu baris: cukup dihitung sekali.
+    float edge = sw / 2 + 1.0f; if (rad > edge) edge = rad;
+    int m0 = (int)ceil(x + edge), m1 = (int)floor(x + w - edge);
+    if (m0 < x0) m0 = x0; if (m1 > x1) m1 = x1;
+    if (m1 < m0) m0 = m1 = x1;
     for (int py = y0; py < y1; ++py) {
         unsigned short* d = c.px + py * c.stride;
         float fy = py + 0.5f;
-        bool simple = (fy > y + band && fy < y + h - band);
-        int xa = x0, xb = x1;
-        if (simple) {                                   // bagian tengah baris: isi rata
-            int mi0 = (int)ceil(x + pad), mi1 = (int)floor(x + w - pad);
-            if (mi1 > mi0 && fillA > 0 && sw <= 0) {}
-            // dengan garis tepi, bagian dalam = x + sw + 1 .. x + w - sw - 1
-            int in0 = (int)ceil(x + sw / 2 + 1.0f), in1 = (int)floor(x + w - sw / 2 - 1.0f);
-            if (in1 > in0 && fillA > 0) { int a0 = in0 < x0 ? x0 : in0, a1 = in1 > x1 ? x1 : in1; for (int px = a0; px < a1; ++px) blendPx(d + px, fr, fg, fb, fillA); }
-            for (int side = 0; side < 2; ++side) {
-                int s0 = side ? (in1 > x0 ? in1 : x0) : x0, s1 = side ? x1 : (in0 < x1 ? in0 : x1);
-                for (int px = s0; px < s1; ++px) {
-                    float sd = sdRR(px + 0.5f, fy, cx, cy, hx, hy, rad);
-                    if (fillA > 0) { float cf = clamp01(0.5f - sd); blendPx(d + px, fr, fg, fb, (int)(cf * fillA)); }
-                    if (strokeA > 0 && sw > 0) { float cs = clamp01(sw / 2 + 0.5f - fabs(sd)); blendPx(d + px, sr, sg, sb, (int)(cs * strokeA)); }
-                }
+        for (int side = 0; side < 2; ++side) {
+            int s0 = side ? m1 : x0, s1 = side ? x1 : m0;
+            if (side && m1 < m0) s0 = m0;
+            for (int px = s0; px < s1; ++px) {
+                float sd = sdRR(px + 0.5f, fy, cx, cy, hx, hy, rad);
+                if (fillA > 0) { float cf = clamp01(0.5f - sd); if (cf > 0) blendPx(d + px, fr, fg, fb, (int)(cf * fillA)); }
+                if (strokeA > 0 && sw > 0) { float cs = clamp01(sw / 2 + 0.5f - fabs(sd)); if (cs > 0) blendPx(d + px, sr, sg, sb, (int)(cs * strokeA)); }
             }
-            continue;
         }
-        for (int px = xa; px < xb; ++px) {
-            float sd = sdRR(px + 0.5f, fy, cx, cy, hx, hy, rad);
-            if (fillA > 0) { float cf = clamp01(0.5f - sd); if (cf > 0) blendPx(d + px, fr, fg, fb, (int)(cf * fillA)); }
-            if (strokeA > 0 && sw > 0) { float cs = clamp01(sw / 2 + 0.5f - fabs(sd)); if (cs > 0) blendPx(d + px, sr, sg, sb, (int)(cs * strokeA)); }
+        if (m1 > m0) {
+            float sd = fabs(fy - cy) - hy;
+            if (fillA > 0) { float cf = clamp01(0.5f - sd); if (cf > 0) span(d + m0, m1 - m0, fr, fg, fb, (int)(cf * fillA)); }
+            if (strokeA > 0 && sw > 0) { float cs = clamp01(sw / 2 + 0.5f - fabs(sd)); if (cs > 0) span(d + m0, m1 - m0, sr, sg, sb, (int)(cs * strokeA)); }
         }
     }
 }
@@ -98,16 +105,21 @@ void cvImage(Canvas& c, const Image& im, int dx, int dy, int dw, int dh, int opa
     if (!im.px || dw <= 0 || dh <= 0 || opacity <= 0) return;
     if (sy1 <= sy0) { sy0 = 0; sy1 = im.h; }
     int sh = sy1 - sy0;
+    int step = im.w / dw, rem = im.w % dw;
     for (int j = 0; j < dh; ++j) {
         int y = dy + j; if (y < 0 || y >= c.h) continue;
         int sy = (j * sh) / dh; if (flipY) sy = sh - 1 - sy; sy += sy0;
         const unsigned short* s = im.px + sy * im.w;
         unsigned short* d = c.px + y * c.stride;
-        for (int i = 0; i < dw; ++i) {
-            int x = dx + i; if (x < 0 || x >= c.w) continue;
-            unsigned v = s[(i * im.w) / dw];
-            if (opacity >= 255) d[x] = (unsigned short)v;
-            else blendPx(d + x, (v >> 8) & 0xF8, (v >> 3) & 0xFC, (v << 3) & 0xF8, opacity);
+        // tanpa pembagian per piksel (ARM di S60v3 tidak punya instruksi bagi)
+        int i0 = dx < 0 ? -dx : 0, i1 = dx + dw > c.w ? c.w - dx : dw;
+        if (i0 >= i1) continue;
+        int sx = (i0 * im.w) / dw, err = (i0 * im.w) % dw;
+        for (int i = i0; i < i1; ++i) {
+            unsigned v = s[sx];
+            if (opacity >= 255) d[dx + i] = (unsigned short)v;
+            else blendPx(d + dx + i, (v >> 8) & 0xF8, (v >> 3) & 0xFC, (v << 3) & 0xF8, opacity);
+            sx += step; err += rem; if (err >= dw) { err -= dw; ++sx; }
         }
     }
 }
