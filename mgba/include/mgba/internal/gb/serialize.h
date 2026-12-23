@@ -290,7 +290,8 @@ DECL_BITS(GBSerializedSGBFlags, CurrentController, 7, 2);
 DECL_BITS(GBSerializedSGBFlags, ReqControllers, 9, 2);
 DECL_BIT(GBSerializedSGBFlags, Increment, 11);
 
-struct __attribute__((packed)) GBSerializedState {
+#pragma pack(push, 1)
+struct GBSerializedState {
 	uint32_t versionMagic;
 	uint32_t romCrc32;
 	uint8_t model;
@@ -484,6 +485,7 @@ struct __attribute__((packed)) GBSerializedState {
 		uint8_t atfRam[SGB_SIZE_ATF_RAM];
 	} sgb;
 };
+#pragma pack(pop)
 
 typedef char GBSerializedStateSizeCheck[(sizeof(struct GBSerializedState) == 0x11800) ? 1 : -1];
 
