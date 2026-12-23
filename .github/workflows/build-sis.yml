@@ -220,10 +220,9 @@ jobs:
             -v "$RUNNER_TEMP/ngba-pack:/work" \
             -v "$RUNNER_TEMP/ensymble:/ensymble:ro" \
             -w /work \
-            python:2.7-slim-bullseye \
+            python:2.7-slim-buster \
             sh -ec '
-              apt-get update -qq
-              apt-get install -y -qq --no-install-recommends openssl ca-certificates >/dev/null
+              command -v openssl
               for ed in FP1 FP2; do
                 python /ensymble/ensymble.py simplesis \
                   --uid='"$UID3"' --version=1.0.0 --lang=EN \
