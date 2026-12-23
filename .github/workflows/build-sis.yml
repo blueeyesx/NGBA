@@ -220,6 +220,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ssl-shim"
           cat > "$RUNNER_TEMP/ssl-shim/openssl" <<'SSLWRAP'
           #!/bin/sh
+          # Ensymble bisa mengirim seluruh perintah sebagai satu argumen: pecah dulu.
+          if [ "$#" -eq 1 ]; then set -f; set -- $1; set +f; fi
           n=$#
           while [ "$n" -gt 0 ]; do
             a=$1; shift
@@ -227,7 +229,7 @@ jobs:
             set -- "$@" "$a"
             n=$((n-1))
           done
-          echo "openssl $1 $2" >> /work/openssl.log
+          echo "openssl $*" >> /work/openssl.log
           /usr/bin/openssl "$@" 2> /tmp/ssl.err
           r=$?
           cat /tmp/ssl.err >> /work/openssl.log
