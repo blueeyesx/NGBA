@@ -1,0 +1,309 @@
+// NGBA - aplikasi Symbian native (S60 3rd Edition FP1/FP2), tanpa Qt.
+#include "ngba_app.h"
+#include <aknnotedialog.h>
+#include <eikstart.h>
+#include <eikenv.h>
+#include <eikappui.h>
+#include <e32keys.h>
+#include <e32std.h>
+#include <imageconversion.h>
+#include <stdlib.h>
+#include <string.h>
+
+// ---------------- timer ----------------
+class CTicker : public CTimer {
+public:
+    static CTicker* NewL(CNgbaView* aView) { CTicker* t = new (ELeave) CTicker(aView); CleanupStack::PushL(t); t->ConstructL(); CleanupStack::Pop(t); return t; }
+    void Schedule(TInt aMs) { Cancel(); if (aMs > 0) After(TTimeIntervalMicroSeconds32(aMs * 1000)); }
+private:
+    CTicker(CNgbaView* aView) : CTimer(CActive::EPriorityStandard), iView(aView) { CActiveScheduler::Add(this); }
+    void RunL() { iView->OnTick(); }
+    CNgbaView* iView;
+};
+
+// ---------------- CNgbaView ----------------
+CNgbaView* CNgbaView::NewL(const TRect& aRect) {
+    CNgbaView* v = new (ELeave) CNgbaView(); CleanupStack::PushL(v); v->ConstructL(aRect); CleanupStack::Pop(v); return v;
+}
+
+void CNgbaView::ConstructL(const TRect& aRect) {
+    iNFonts = 0; iDirty = ETrue; iStarted = EFalse; iBmp = 0; iDev = 0; iGc = 0; iUi = 0; iTicker = 0;
+    User::LeaveIfError(iFs.Connect());
+    CreateWindowL();
+    SetExtentToWholeScreen();
+    iTicker = CTicker::NewL(this);
+    iUi = new NgbaUi(this);
+    SetRect(aRect);
+    ActivateL();
+}
+
+CNgbaView::~CNgbaView() {
+    delete iTicker;
+    ReleaseFonts();
+    delete iGc; delete iDev; delete iBmp;
+    delete iUi;
+    iFs.Close();
+}
+
+void CNgbaView::Start() { iStarted = ETrue; iUi->Init(); iUi->Resize(Size().iWidth, Size().iHeight); Invalidate(); }
+void CNgbaView::Shutdown() { if (iStarted) { iStarted = EFalse; iUi->Shutdown(); } }
+
+void CNgbaView::ReleaseFonts() {
+    for (TInt i = 0; i < iNFonts; ++i) if (iDev && iFonts[i].font) iDev->ReleaseFont(iFonts[i].font);
+    iNFonts = 0;
+}
+
+void CNgbaView::RebuildBitmap() {
+    TSize sz = Size(); if (sz.iWidth < 16 || sz.iHeight < 16) return;
+    ReleaseFonts();
+    delete iGc; iGc = 0; delete iDev; iDev = 0; delete iBmp; iBmp = 0;
+    iBmp = new CFbsBitmap; if (!iBmp) return;
+    if (iBmp->Create(sz, EColor64K) != KErrNone) { delete iBmp; iBmp = 0; return; }
+    TRAPD(err, iDev = CFbsBitmapDevice::NewL(iBmp));
+    if (err != KErrNone) return;
+    if (iDev->CreateContext(iGc) != KErrNone) { iGc = 0; }
+}
+
+void CNgbaView::SizeChanged() {
+    RebuildBitmap();
+    if (iStarted && iUi) iUi->Resize(Size().iWidth, Size().iHeight);
+    iDirty = ETrue;
+}
+
+void CNgbaView::RenderIfDirty() {
+    if (!iDirty || !iBmp || !iUi || !iStarted) return;
+    iDirty = EFalse;
+    iBmp->LockHeap();
+    Canvas c; c.px = (unsigned short*)iBmp->DataAddress(); c.w = iBmp->SizeInPixels().iWidth; c.h = iBmp->SizeInPixels().iHeight;
+    c.stride = CFbsBitmap::ScanLineLength(c.w, EColor64K) / 2;
+    iUi->Render(c);
+    if (iUi->Flip()) {                                  // orientasi terbalik: putar 180 derajat di tempat
+        unsigned short* px = (unsigned short*)iBmp->DataAddress();
+        for (int y = 0; y < c.h / 2 + 1; ++y) {
+            int y2 = c.h - 1 - y; unsigned short* a = px + y * c.stride; unsigned short* b = px + y2 * c.stride;
+            int cnt = (y == y2) ? c.w / 2 : c.w;
+            if (y > y2) break;
+            for (int x = 0; x < cnt; ++x) { unsigned short t = a[x]; a[x] = b[c.w - 1 - x]; b[c.w - 1 - x] = t; }
+        }
+    }
+    iBmp->UnlockHeap();
+}
+
+void CNgbaView::Draw(const TRect&) const {
+    CNgbaView* self = const_cast<CNgbaView*>(this);
+    self->RenderIfDirty();
+    CWindowGc& gc = SystemGc();
+    if (iBmp) gc.BitBlt(TPoint(0, 0), iBmp); else { gc.SetBrushColor(KRgbBlack); gc.Clear(); }
+}
+
+// ---------------- IPlatform ----------------
+void CNgbaView::Invalidate() { iDirty = ETrue; if (iStarted) DrawDeferred(); }
+void CNgbaView::SetTimer(int ms) { if (iTicker) iTicker->Schedule(ms); }
+long long CNgbaView::NowUs() { TTime t; t.UniversalTime(); return (long long)t.Int64(); }
+void CNgbaView::OnTick() { if (iStarted) iUi->Tick(); }
+void CNgbaView::Quit() { static_cast<CAknAppUi*>(iEikonEnv->EikAppUi())->Exit(); }
+
+void CNgbaView::SetOrientation(int mode) { static_cast<CNgbaAppUi*>(iEikonEnv->EikAppUi())->SetOrientationMode(mode); }
+
+CFont* CNgbaView::GetFont(int px, bool bold) {
+    for (TInt i = 0; i < iNFonts; ++i) if (iFonts[i].px == px && iFonts[i].bold == (TBool)bold) return iFonts[i].font;
+    if (!iDev || iNFonts >= 12) return 0;
+    TFontSpec spec(_L("Nokia Sans S60"), px);
+    spec.iFontStyle.SetStrokeWeight(bold ? EStrokeWeightBold : EStrokeWeightNormal);
+    CFont* f = 0;
+    if (iDev->GetNearestFontInPixels(f, spec) != KErrNone || !f) return 0;
+    iFonts[iNFonts].px = px; iFonts[iNFonts].bold = bold; iFonts[iNFonts].font = f; ++iNFonts;
+    return f;
+}
+
+static void ToDes(const char* s, TDes& d) { d.Zero(); for (; *s && d.Length() < d.MaxLength(); ++s) d.Append((TChar)(unsigned char)*s); }
+
+int CNgbaView::TextWidth(const char* s, int px, bool bold) {
+    CFont* f = GetFont(px, bold); if (!f) return (int)strlen(s) * px / 2;
+    TBuf<160> t; ToDes(s, t); return f->TextWidthInPixels(t);
+}
+
+void CNgbaView::DrawText(Canvas& c, int x, int y, int w, int h, int align, const char* s, int px, bool bold, unsigned rgb) {
+    CFont* f = GetFont(px, bold); if (!f || !iGc || !iBmp) return;
+    TBuf<160> t; ToDes(s, t);
+    iBmp->UnlockHeap();                                 // gc butuh akses bitmap sendiri
+    iGc->UseFont(f);
+    iGc->SetPenColor(TRgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255));
+    iGc->SetBrushStyle(CGraphicsContext::ENullBrush);
+    TRect r(x, y, x + w, y + h);
+    TInt base = (align & AL_VCENTER) ? (h - f->HeightInPixels()) / 2 + f->AscentInPixels() : f->AscentInPixels();
+    CGraphicsContext::TTextAlign ta = (align & AL_HCENTER) ? CGraphicsContext::ECenter : ((align & AL_RIGHT) ? CGraphicsContext::ERight : CGraphicsContext::ELeft);
+    iGc->DrawText(t, r, base, ta);
+    iGc->DiscardFont();
+    iBmp->LockHeap();
+    c.px = (unsigned short*)iBmp->DataAddress();
+}
+
+_LIT(KSettingsDir, "C:\\Data\\NGBA\\");
+
+int CNgbaView::LoadBlob(const char* name, char* buf, int cap) {
+    TFileName path(KSettingsDir); TBuf<64> n; ToDes(name, n); path.Append(n);
+    RFile f; if (f.Open(iFs, path, EFileRead) != KErrNone) return -1;
+    TPtr8 p((TUint8*)buf, 0, cap); TInt err = f.Read(p); f.Close();
+    return err == KErrNone ? p.Length() : -1;
+}
+
+void CNgbaView::SaveBlob(const char* name, const char* data, int len) {
+    iFs.MkDirAll(KSettingsDir);
+    TFileName path(KSettingsDir); TBuf<64> n; ToDes(name, n); path.Append(n);
+    RFile f; if (f.Replace(iFs, path, EFileWrite) != KErrNone) return;
+    f.Write(TPtrC8((const TUint8*)data, len)); f.Close();
+}
+
+void CNgbaView::MakeDirs(const char* path) {
+    TFileName p; ToDes(path, p);
+    for (TInt i = 0; i < p.Length(); ++i) if (p[i] == '/') p[i] = '\\';
+    if (p.Length() && p[p.Length() - 1] != '\\') p.Append('\\');
+    iFs.MkDirAll(p);
+}
+
+// ---- daftar game + sampul ----
+static bool EndsWithNoCase(const TDesC& a, const TDesC& ext) { TInt la = a.Length(), le = ext.Length(); return la > le && a.Right(le).CompareF(ext) == 0; }
+
+void CNgbaView::LoadCover(const TDesC& aDir, const TDesC& aBase, Game& g) {
+    static const TText* exts[3] = { (const TText*)L".png", (const TText*)L".jpg", (const TText*)L".jpeg" };
+    TFileName cand[6]; TInt nc = 0;
+    for (TInt e = 0; e < 3; ++e) { TPtrC ex(exts[e]); cand[nc].Copy(aDir); cand[nc].Append(aBase); cand[nc].Append(ex); ++nc; }
+    for (TInt e = 0; e < 3; ++e) { TPtrC ex(exts[e]); cand[nc].Copy(aDir); cand[nc].Append(_L("covers\\")); cand[nc].Append(aBase); cand[nc].Append(ex); ++nc; }
+    for (TInt i = 0; i < nc; ++i) {
+        TEntry en; if (iFs.Entry(cand[i], en) != KErrNone) continue;
+        CImageDecoder* dec = 0; TRAPD(err, dec = CImageDecoder::FileNewL(iFs, cand[i]));
+        if (err != KErrNone || !dec) continue;
+        TSize sz = dec->FrameInfo().iOverallSizeInPixels;
+        if (sz.iWidth > 0 && sz.iHeight > 0 && sz.iWidth <= 640 && sz.iHeight <= 640) {
+            CFbsBitmap* bm = new CFbsBitmap;
+            if (bm && bm->Create(sz, EColor64K) == KErrNone) {
+                TRequestStatus st; dec->Convert(&st, *bm, 0); User::WaitForRequest(st);
+                if (st.Int() == KErrNone) {
+                    int mx = sz.iWidth > sz.iHeight ? sz.iWidth : sz.iHeight; int dw = sz.iWidth, dh = sz.iHeight;
+                    if (mx > 192) { dw = sz.iWidth * 192 / mx; dh = sz.iHeight * 192 / mx; if (dw < 1) dw = 1; if (dh < 1) dh = 1; }
+                    unsigned short* px = (unsigned short*)malloc((size_t)dw * dh * 2);
+                    if (px) {
+                        TBuf8<1400> line;
+                        for (int y = 0; y < dh; ++y) {
+                            int sy = y * sz.iHeight / dh; bm->GetScanLine(line, TPoint(0, sy), sz.iWidth, EColor64K);
+                            const unsigned short* s = (const unsigned short*)line.Ptr();
+                            for (int x = 0; x < dw; ++x) px[y * dw + x] = s[x * sz.iWidth / dw];
+                        }
+                        g.cover.px = px; g.cover.w = dw; g.cover.h = dh;
+                    }
+                }
+            }
+            delete bm;
+        }
+        delete dec;
+        if (g.cover.px) return;
+    }
+}
+
+void CNgbaView::AddDir(const TDesC& aDir, Game* out, int& n, int max) {
+    CDir* dir = 0; if (iFs.GetDir(aDir, KEntryAttNormal, ESortByName, dir) != KErrNone || !dir) return;
+    for (TInt i = 0; i < dir->Count() && n < max; ++i) {
+        const TEntry& e = (*dir)[i];
+        if (!(EndsWithNoCase(e.iName, _L(".gba")) || EndsWithNoCase(e.iName, _L(".agb")))) continue;
+        if (e.iSize < 0xC0 || e.iSize > 0x2000000) continue;
+        Game& g = out[n]; memset(&g, 0, sizeof(g));
+        TFileName full(aDir); full.Append(e.iName);
+        TBuf8<260> p8; p8.Copy(full); TInt len = p8.Length() < 259 ? p8.Length() : 259; memcpy(g.path, p8.Ptr(), len); g.path[len] = 0;
+        TInt dot = e.iName.LocateReverse('.'); TPtrC base = e.iName.Left(dot > 0 ? dot : e.iName.Length());
+        TBuf8<64> t8; t8.Copy(base.Left(63)); for (TInt k = 0; k < t8.Length(); ++k) if (t8[k] == '_') t8[k] = ' ';
+        memcpy(g.title, t8.Ptr(), t8.Length()); g.title[t8.Length()] = 0;
+        LoadCover(aDir, base, g);
+        ++n;
+    }
+    delete dir;
+}
+
+static int CmpNoCase(const char* a, const char* b) {
+    for (;; ++a, ++b) { int ca = (unsigned char)*a, cb = (unsigned char)*b; if (ca >= 'A' && ca <= 'Z') ca += 32; if (cb >= 'A' && cb <= 'Z') cb += 32; if (ca != cb) return ca - cb; if (!ca) return 0; }
+}
+
+static void SortGames(Game* g, int n) {           // urut judul (tidak peka huruf besar/kecil), sisip sederhana
+    for (int i = 1; i < n; ++i) { Game t = g[i]; int j = i - 1;
+        while (j >= 0 && CmpNoCase(g[j].title, t.title) > 0) { g[j + 1] = g[j]; --j; } g[j + 1] = t; }
+}
+
+int CNgbaView::ScanGames(Game* out, int max) {
+    int n = 0;
+    AddDir(_L("E:\\GBA\\"), out, n, max); AddDir(_L("E:\\GBA\\roms\\"), out, n, max);
+    AddDir(_L("F:\\GBA\\"), out, n, max); AddDir(_L("F:\\GBA\\roms\\"), out, n, max);
+    AddDir(_L("C:\\Data\\GBA\\"), out, n, max);
+    SortGames(out, n);
+    return n;
+}
+
+// ---------------- tombol ----------------
+int CNgbaView::TranslateScan(TInt s) {
+    if ((s >= '0' && s <= '9') || (s >= 'A' && s <= 'Z')) return s;
+    switch (s) {
+    case EStdKeyUpArrow: return KC_UP;       case EStdKeyDownArrow: return KC_DOWN;
+    case EStdKeyLeftArrow: return KC_LEFT;   case EStdKeyRightArrow: return KC_RIGHT;
+    case EStdKeyDevice3: return KC_SELECT;   case EStdKeyEnter: return KC_ENTER;
+    case EStdKeyDevice0: return KC_SOFTL;    case EStdKeyDevice1: return KC_SOFTR;
+    case EStdKeyBackspace: return KC_BACK;   case EStdKeyEscape: return KC_ESC;
+    case EStdKeySpace: return KC_SPACE;      case EStdKeyNkpAsterisk: return KC_STAR;
+    case EStdKeyHash: return KC_HASH;        case EStdKeyTab: return KC_TAB;
+    case EStdKeyLeftShift: case EStdKeyRightShift: return KC_SHIFT;
+    case EStdKeyMenu: return KC_MENU;
+    }
+    return KC_NONE;
+}
+
+void CNgbaView::HandleScan(TInt aScan, TBool aDown, TBool aRepeat) {
+    if (!iStarted) return;
+    int k = TranslateScan(aScan); if (k == KC_NONE) return;
+    iUi->Key(k, aDown, aRepeat);
+}
+
+// ---------------- AppUi ----------------
+void CNgbaAppUi::ConstructL() {
+    BaseConstructL(EAknEnableSkin);
+    if (StatusPane()) StatusPane()->MakeVisible(EFalse);
+    if (Cba()) Cba()->MakeVisible(EFalse);
+    iView = CNgbaView::NewL(ApplicationRect());
+    AddToStackL(iView);
+    iView->Start();
+}
+
+CNgbaAppUi::~CNgbaAppUi() {
+    if (iView) { iView->Shutdown(); RemoveFromStack(iView); delete iView; }
+}
+
+void CNgbaAppUi::SetOrientationMode(TInt aMode) {
+    CAknAppUiBase::TAppUiOrientation o = CAknAppUiBase::EAppUiOrientationAutomatic;
+    if (aMode == 1 || aMode == 3) o = CAknAppUiBase::EAppUiOrientationLandscape;
+    else if (aMode == 2 || aMode == 4) o = CAknAppUiBase::EAppUiOrientationPortrait;
+    TRAP_IGNORE(SetOrientationL(o));
+    if (iView) iView->SetRect(ApplicationRect());
+}
+
+void CNgbaAppUi::HandleCommandL(TInt aCommand) { if (aCommand == EEikCmdExit || aCommand == EAknSoftkeyExit) Exit(); }
+
+void CNgbaAppUi::HandleResourceChangeL(TInt aType) {
+    CAknAppUi::HandleResourceChangeL(aType);
+    if (aType == KEikDynamicLayoutVariantSwitch && iView) iView->SetRect(ApplicationRect());
+}
+
+void CNgbaAppUi::HandleWsEventL(const TWsEvent& aEvent, CCoeControl* aDestination) {
+    if (iView) {
+        switch (aEvent.Type()) {
+        case EEventKeyDown: iView->HandleScan(aEvent.Key()->iScanCode, ETrue, EFalse); break;
+        case EEventKeyUp:   iView->HandleScan(aEvent.Key()->iScanCode, EFalse, EFalse); break;
+        case EEventKey:     if (aEvent.Key()->iRepeats > 0) iView->HandleScan(aEvent.Key()->iScanCode, ETrue, ETrue); break;
+        default: break;
+        }
+    }
+    CAknAppUi::HandleWsEventL(aEvent, aDestination);
+}
+
+CEikAppUi* CNgbaDocument::CreateAppUiL() { return new (ELeave) CNgbaAppUi; }
+CApaDocument* CNgbaApp::CreateDocumentL() { return new (ELeave) CNgbaDocument(*this); }
+TUid CNgbaApp::AppDllUid() const { return KNgbaUid; }
+
+LOCAL_C CApaApplication* NewApplication() { return new CNgbaApp; }
+GLDEF_C TInt E32Main() { return EikStart::RunApplication(NewApplication); }
