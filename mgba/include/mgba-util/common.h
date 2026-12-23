@@ -95,6 +95,16 @@ typedef intptr_t ssize_t;
 #endif
 #endif
 
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__llvm__) && (__GNUC__ < 4 || (__GNUC__ == 4 && __GNUC_MINOR__ < 8))
+/* NGBA: GCC < 4.8 (GCCE Symbian) tidak punya __builtin_bswap16/32/64 yang ter-expand; pakai fungsi inline biasa */
+static inline uint16_t ngba_bswap16(uint16_t x) { return (uint16_t) ((x >> 8) | (x << 8)); }
+static inline uint32_t ngba_bswap32(uint32_t x) { return (x >> 24) | ((x >> 8) & 0x0000FF00U) | ((x << 8) & 0x00FF0000U) | (x << 24); }
+static inline uint64_t ngba_bswap64(uint64_t x) { return ((uint64_t) ngba_bswap32((uint32_t) x) << 32) | ngba_bswap32((uint32_t) (x >> 32)); }
+#define __builtin_bswap16(X) ngba_bswap16(X)
+#define __builtin_bswap32(X) ngba_bswap32(X)
+#define __builtin_bswap64(X) ngba_bswap64(X)
+#endif
+
 #if !defined(_MSC_VER) && (defined(__llvm__) || (__GNUC__ > 4) || (__GNUC__ == 4 && __GNUC_MINOR__ >= 7))
 #define ATOMIC_STORE(DST, SRC) __atomic_store_n(&DST, SRC, __ATOMIC_RELEASE)
 #define ATOMIC_LOAD(DST, SRC) DST = __atomic_load_n(&SRC, __ATOMIC_ACQUIRE)
