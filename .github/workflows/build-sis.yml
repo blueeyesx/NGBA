@@ -97,6 +97,19 @@ jobs:
             echo "[$edition] EPOCROOT=$EPOCROOT"
             command -v bldmake abld
 
+            # SDK FP1 (s60_31) tidak membawa plugin Open C, jadi libc.dso/libm.dso tidak ada dan link gagal
+            # ("epoc32/release/armv5/lib/libc.dso: No such file"). Salin hanya library impor dari SDK FP2 toolchain yang sama.
+            # Header sengaja TIDAK disalin: FP1 memakai src/compat/ (sudah terbukti lolos kompilasi).
+            sdkroot="${EPOCROOT%/}"
+            if [ ! -e "$sdkroot/epoc32/release/armv5/lib/libc.dso" ] && [ -d "$TOOLCHAIN/s60_32/epoc32/release/armv5/lib" ]; then
+              echo "[$edition] libc.dso tidak ada; menyalin library Open C dari s60_32"
+              mkdir -p "$sdkroot/epoc32/release/armv5/lib"
+              find "$TOOLCHAIN/s60_32/epoc32/release/armv5/lib" -maxdepth 1 \
+                \( -name 'libc.*' -o -name 'libc{*' -o -name 'libm.*' -o -name 'libm{*' -o -name 'libdl.*' -o -name 'libdl{*' -o -name 'libpthread.*' -o -name 'libpthread{*' \) \
+                -exec cp -an {} "$sdkroot/epoc32/release/armv5/lib/" \;
+            fi
+            ls -l "$sdkroot/epoc32/release/armv5/lib/libc.dso" "$sdkroot/epoc32/release/armv5/lib/libm.dso" || true
+
             # Perl shim host. GnuPoc menghasilkan gcce.make yang memanggil literal
             # "perl -S makmake.pl"; makefile SDK dapat mengatur PATH-nya sendiri,
             # sehingga shim PATH biasa tidak cukup. Bungkus make: tepat sebelum
