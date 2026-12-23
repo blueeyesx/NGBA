@@ -3,7 +3,7 @@ name: Extract NGBA archive
 on:
   push:
     paths:
-      - ".github/workflows/extract-archive.yml"
+      - ".extract-archive-trigger"
   workflow_dispatch:
 
 permissions:
@@ -38,7 +38,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Keep existing workflow definitions: this token cannot push workflow-file changes.
           git add -A -- . ':!.github/workflows/**'
           if ! git diff --cached --quiet; then
             git commit -m "Extract NGBA-fixed (3).zip into repository"
