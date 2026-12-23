@@ -23,13 +23,14 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile
+          root = Path.cwd().resolve()
           archive = Path("NGBA-fixed (3).zip")
           if not archive.is_file():
               raise SystemExit("NGBA-fixed (3).zip tidak ditemukan")
           with ZipFile(archive) as z:
               for item in z.infolist():
-                  target = (Path.cwd() / item.filename).resolve()
-                  if not target.is_relative_to(Path.cwd().resolve()):
+                  target = (root / item.filename).resolve()
+                  if not target.is_relative_to(root):
                       raise SystemExit(f"Path tidak aman: {item.filename}")
               z.extractall(".")
           PY
@@ -37,7 +38,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
+          # Keep existing workflow definitions: this token cannot push workflow-file changes.
+          git add -A -- . ':!.github/workflows/**'
           if ! git diff --cached --quiet; then
             git commit -m "Extract NGBA-fixed (3).zip into repository"
             git push origin HEAD:main
