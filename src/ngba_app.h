@@ -26,7 +26,6 @@ public:
     void OnTick();
     // IPlatform
     int  ScanGames(Game* out, int max);
-    void LoadCover(Game& g);
     void DrawText(Canvas& c, int x, int y, int w, int h, int align, const char* s, int px, bool bold, unsigned rgb);
     int  TextWidth(const char* s, int px, bool bold);
     void SetOrientation(int mode);
@@ -34,6 +33,7 @@ public:
     void SaveBlob(const char* name, const char* data, int len);
     void MakeDirs(const char* path);
     void Quit();
+    void Log(const char* msg);
     void Invalidate();
     void SetTimer(int ms);
     long long NowUs();
@@ -48,6 +48,7 @@ private:
     CFont* GetFont(int px, bool bold);
     void ReleaseFonts();
     void LoadCover(const TDesC& aDir, const TDesC& aBase, Game& g);
+    bool DecodeCover(const TDesC& aPath, Game& g);
     void AddDir(const TDesC& aDir, Game* out, int& n, int max);
     static int TranslateScan(TInt aScan);
 

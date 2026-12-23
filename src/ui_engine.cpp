@@ -136,36 +136,6 @@ struct NgbaUi::Impl {
         c.SetSkipBios(skipBios); c.SetFrameskip(autoSkip, skip, fpsLock);
     }
 
-    // ---------- memori sampul ----------
-    static int CoverBytes(const Game& g) { return g.cover.px ? g.cover.w * g.cover.h * 2 : 0; }
-    void DropCover(Game& g) { free(g.cover.px); g.cover.px = 0; g.cover.w = g.cover.h = 0; g.coverState = 0; }
-    void TryCover(Game& g) { pl->LoadCover(g); g.coverState = g.cover.px ? 1 : 2; }
-    // Saat start: muat dari awal daftar sampai batas RAM hampir penuh.
-    void PreloadCovers() {
-        int total = 0;
-        for (int i = 0; i < ngames && total + COVER_MAX_BYTES <= COVER_BUDGET; ++i) { TryCover(games[i]); total += CoverBytes(games[i]); }
-    }
-    // Muat paling banyak satu sampul di sekitar pilihan; lepas yang paling jauh bila lewat batas.
-    bool LoadNearCover() {
-        if (ngames == 0) return false;
-        int ci = (int)floor(pos + 0.5f);
-        for (int k = 0; k < 7; ++k) {
-            int i = ci + ((k & 1) ? (k + 1) / 2 : -(k / 2));
-            if (i < 0 || i >= ngames || games[i].coverState != 0) continue;
-            TryCover(games[i]); TrimCovers(ci); return true;
-        }
-        return false;
-    }
-    void TrimCovers(int ci) {
-        int total = 0; for (int i = 0; i < ngames; ++i) total += CoverBytes(games[i]);
-        while (total > COVER_BUDGET) {
-            int far = -1, best = 3;   // sampul yang terlihat (jarak <= 3) tidak pernah dilepas
-            for (int i = 0; i < ngames; ++i) { int d = i > ci ? i - ci : ci - i; if (games[i].cover.px && d > best) { best = d; far = i; } }
-            if (far < 0) break;
-            total -= CoverBytes(games[far]); DropCover(games[far]);
-        }
-    }
-
     // ---------- coverflow ----------
     void DrawList(Canvas& c) {
         cvFill(c, 0, 0, c.w, c.h, 0);
@@ -284,7 +254,9 @@ struct NgbaUi::Impl {
         char bios[300], saves[300]; sprintf(bios, "%s/bios", base); sprintf(saves, "%s/saves", base);
         pl->MakeDirs(bios); pl->MakeDirs(saves);
         Apply();
-        if (!Emu::Get().Load(path, bios, saves)) { strcpy(listMsg, "Gagal: "); strncat(listMsg, Emu::Get().Error(), sizeof(listMsg) - strlen(listMsg) - 1); pl->Invalidate(); return; }
+        pl->Log("Memuat ROM:"); pl->Log(path);
+        if (!Emu::Get().Load(path, bios, saves)) { pl->Log("ROM gagal:"); pl->Log(Emu::Get().Error()); strcpy(listMsg, "Gagal: "); strncat(listMsg, Emu::Get().Error(), sizeof(listMsg) - strlen(listMsg) - 1); pl->Invalidate(); return; }
+        pl->Log("ROM berjalan");
         mode = MODE_GAME; menuOpen = false; keyMask = 0; fpsT = 0; fpsText[0] = 0; fpsRun = fpsDraw = 0; nextDraw = 0;
         t0 = pl->NowUs(); next = 0; lastFc = Emu::Get().FrameCount();
         PushButtons(); pl->SetTimer(1); pl->Invalidate();
@@ -500,8 +472,8 @@ struct NgbaUi::Impl {
     }
     void ListTick() {
         float d = target - pos;
-        if (fabs(d) < 0.01f) { pos = target; bool more = LoadNearCover(); pl->SetTimer(more ? 33 : 0); pl->Invalidate(); return; }
-        pos += d * 0.3f; LoadNearCover(); pl->Invalidate(); pl->SetTimer(33);
+        if (fabs(d) < 0.01f) { pos = target; pl->SetTimer(0); pl->Invalidate(); return; }
+        pos += d * 0.3f; pl->Invalidate(); pl->SetTimer(33);
     }
 };
 
@@ -509,7 +481,6 @@ NgbaUi::NgbaUi(IPlatform* p) : d(new Impl(p)) {}
 NgbaUi::~NgbaUi() { delete d; }
 void NgbaUi::Init() {
     d->Load(); d->ngames = d->pl->ScanGames(d->games, MAX_GAMES); d->pos = d->target = 0;
-    d->PreloadCovers();
     d->pl->SetOrientation(d->orient); d->Apply();
 }
 bool NgbaUi::Flip() const { return d->orient == 3 || d->orient == 4; }

@@ -10,9 +10,37 @@
 #include <stdlib.h>
 #include <string.h>
 
+// ---------------- log otomatis ----------------
+// E:\GBA\log\ngba.log (cadangan C:\Data\NGBA\log\ bila E: tidak bisa ditulis). Log sesi lalu: ngba_lama.log.
+static void WriteLog(const TDesC8& aLine, TBool aReset = EFalse) {
+    RFs fs; if (fs.Connect() != KErrNone) return;
+    for (TInt d = 0; d < 2; ++d) {
+        TFileName dir; if (d == 0) dir.Copy(_L("E:\\GBA\\log\\")); else dir.Copy(_L("C:\\Data\\NGBA\\log\\"));
+        fs.MkDirAll(dir);
+        TFileName file(dir); file.Append(_L("ngba.log"));
+        if (aReset) { TFileName old(dir); old.Append(_L("ngba_lama.log")); fs.Delete(old); fs.Rename(file, old); }
+        RFile f;
+        TInt err = f.Open(fs, file, EFileWrite);
+        if (err != KErrNone) err = f.Create(fs, file, EFileWrite);
+        if (err != KErrNone) continue;
+        TInt pos = 0; f.Seek(ESeekEnd, pos);
+        f.Write(aLine); _LIT8(KEol, "\r\n"); f.Write(KEol);
+        f.Close();
+        break;
+    }
+    fs.Close();
+}
+static void LogPath(const char* aTag, const TDesC& aPath, TInt aA = 0, TInt aB = 0, TInt aC = 0) {
+    TBuf8<360> l; l.Copy(TPtrC8((const TUint8*)aTag));
+    TBuf8<260> p; p.Copy(aPath.Left(260)); l.Append(p);
+    _LIT8(KNum, " [%d %d %d]"); l.AppendFormat(KNum, aA, aB, aC);
+    WriteLog(l);
+}
+
 // ---------------- log startup (diagnosa) ----------------
 // Menulis ke C:\Data\NGBA\boot.txt. Tidak butuh cleanup stack, aman dipanggil dari E32Main.
 static void BootLog(const char* aStep, TBool aReset = EFalse) {
+    WriteLog(TPtrC8((const TUint8*)aStep), aReset);
     RFs fs; if (fs.Connect() != KErrNone) return;
     _LIT(KDir, "C:\\Data\\NGBA\\");
     _LIT(KFile, "C:\\Data\\NGBA\\boot.txt");
@@ -191,43 +219,63 @@ void CNgbaView::MakeDirs(const char* path) {
     iFs.MkDirAll(p);
 }
 
+void CNgbaView::Log(const char* msg) { WriteLog(TPtrC8((const TUint8*)msg)); }
+
 // ---- daftar game + sampul ----
 static bool EndsWithNoCase(const TDesC& a, const TDesC& ext) { TInt la = a.Length(), le = ext.Length(); return la > le && a.Right(le).CompareF(ext) == 0; }
 
 void CNgbaView::LoadCover(const TDesC& aDir, const TDesC& aBase, Game& g) {
-    static const TText* exts[3] = { (const TText*)L".png", (const TText*)L".jpg", (const TText*)L".jpeg" };
-    TFileName cand[6]; TInt nc = 0;
-    for (TInt e = 0; e < 3; ++e) { TPtrC ex(exts[e]); cand[nc].Copy(aDir); cand[nc].Append(aBase); cand[nc].Append(ex); ++nc; }
-    for (TInt e = 0; e < 3; ++e) { TPtrC ex(exts[e]); cand[nc].Copy(aDir); cand[nc].Append(_L("covers\\")); cand[nc].Append(aBase); cand[nc].Append(ex); ++nc; }
-    for (TInt i = 0; i < nc; ++i) {
-        TEntry en; if (iFs.Entry(cand[i], en) != KErrNone) continue;
-        CImageDecoder* dec = 0; TRAPD(err, dec = CImageDecoder::FileNewL(iFs, cand[i], CImageDecoder::EOptionAlwaysThread));   // thread terpisah: WaitForRequest di bawah tidak boleh memblokir decoder
-        if (err != KErrNone || !dec) continue;
-        TSize sz = dec->FrameInfo().iOverallSizeInPixels;
-        if (sz.iWidth > 0 && sz.iHeight > 0 && sz.iWidth <= 640 && sz.iHeight <= 640) {
-            CFbsBitmap* bm = new CFbsBitmap;
-            if (bm && bm->Create(sz, EColor64K) == KErrNone) {
-                TRequestStatus st; dec->Convert(&st, *bm, 0); User::WaitForRequest(st);
-                if (st.Int() == KErrNone) {
-                    int mx = sz.iWidth > sz.iHeight ? sz.iWidth : sz.iHeight; int dw = sz.iWidth, dh = sz.iHeight;
-                    if (mx > 192) { dw = sz.iWidth * 192 / mx; dh = sz.iHeight * 192 / mx; if (dw < 1) dw = 1; if (dh < 1) dh = 1; }
-                    unsigned short* px = (unsigned short*)malloc((size_t)dw * dh * 2);
-                    if (px) {
-                        TBuf8<1400> line;
-                        for (int y = 0; y < dh; ++y) {
-                            int sy = y * sz.iHeight / dh; bm->GetScanLine(line, TPoint(0, sy), sz.iWidth, EColor64K);
-                            const unsigned short* s = (const unsigned short*)line.Ptr();
-                            for (int x = 0; x < dw; ++x) px[y * dw + x] = s[x * sz.iWidth / dw];
-                        }
-                        g.cover.px = px; g.cover.w = dw; g.cover.h = dh;
-                    }
-                }
-            }
-            delete bm;
-        }
-        delete dec;
-        if (g.cover.px) return;
+    static const TText* exts[5] = { (const TText*)L".png", (const TText*)L".jpg", (const TText*)L".jpeg", (const TText*)L".bmp", (const TText*)L".gif" };
+    static const TText* subs[3] = { (const TText*)L"", (const TText*)L"covers\\", (const TText*)L"cover\\" };
+    TPtrC dirs[2]; TInt nd = 1; dirs[0].Set(aDir);
+    if (aDir.Length() > 5 && aDir.Right(5).CompareF(_L("roms\\")) == 0) { dirs[1].Set(aDir.Left(aDir.Length() - 5)); nd = 2; }   // sampul di folder induk
+    for (TInt d = 0; d < nd; ++d) for (TInt sd = 0; sd < 3; ++sd) for (TInt e = 0; e < 5; ++e) {
+        TFileName path(dirs[d]); TPtrC sb(subs[sd]); TPtrC ex(exts[e]);
+        if (path.Length() + sb.Length() + aBase.Length() + ex.Length() > path.MaxLength()) continue;
+        path.Append(sb); path.Append(aBase); path.Append(ex);
+        TEntry en; if (iFs.Entry(path, en) != KErrNone) continue;
+        if (DecodeCover(path, g)) return;
     }
+    LogPath("Sampul tidak tampil untuk: ", aBase);
+}
+
+bool CNgbaView::DecodeCover(const TDesC& aPath, Game& g) {
+    CImageDecoder* dec = 0; TRAPD(err, dec = CImageDecoder::FileNewL(iFs, aPath, CImageDecoder::EOptionAlwaysThread));   // thread terpisah: WaitForRequest di bawah tidak boleh memblokir decoder
+    if (err != KErrNone || !dec) { LogPath("Gagal buka gambar: ", aPath, err); return false; }
+    TSize full = dec->FrameInfo().iOverallSizeInPixels;
+    TInt big = full.iWidth > full.iHeight ? full.iWidth : full.iHeight;
+    if (full.iWidth <= 0 || full.iHeight <= 0 || big > 4096) { LogPath("Ukuran tidak didukung: ", aPath, full.iWidth, full.iHeight); delete dec; return false; }
+    // Gambar besar: minta decoder mengecilkan 1/2, 1/4, 1/8. Kalau ditolak, coba ukuran asli.
+    TInt f = 1; while (f < 8 && big / f > 640) f *= 2;
+    CFbsBitmap* bm = 0; TInt res = KErrNoMemory; TSize sz;
+    for (TInt attempt = 0; attempt < 2; ++attempt) {
+        if (attempt == 1) { if (f == 1 || big > 2048) break; f = 1; }
+        sz.SetSize((full.iWidth + f - 1) / f, (full.iHeight + f - 1) / f);
+        delete bm; bm = new CFbsBitmap;
+        if (!bm || bm->Create(sz, EColor64K) != KErrNone) { res = KErrNoMemory; continue; }
+        TRequestStatus st; dec->Convert(&st, *bm, 0); User::WaitForRequest(st); res = st.Int();
+        if (res == KErrNone) break;
+    }
+    if (res == KErrNone) {
+        TInt mx = sz.iWidth > sz.iHeight ? sz.iWidth : sz.iHeight; TInt dw = sz.iWidth, dh = sz.iHeight;
+        if (mx > 192) { dw = sz.iWidth * 192 / mx; dh = sz.iHeight * 192 / mx; if (dw < 1) dw = 1; if (dh < 1) dh = 1; }
+        unsigned short* px = (unsigned short*)malloc((size_t)dw * dh * 2);
+        HBufC8* line = HBufC8::New(sz.iWidth * 2 + 4);
+        if (px && line) {
+            TPtr8 lp(line->Des());
+            for (TInt y = 0; y < dh; ++y) {
+                TInt sy = y * sz.iHeight / dh; bm->GetScanLine(lp, TPoint(0, sy), sz.iWidth, EColor64K);
+                const unsigned short* sp = (const unsigned short*)lp.Ptr();
+                for (TInt x = 0; x < dw; ++x) px[y * dw + x] = sp[x * sz.iWidth / dw];
+            }
+            g.cover.px = px; g.cover.w = dw; g.cover.h = dh;
+        } else { free(px); res = KErrNoMemory; }
+        delete line;
+    }
+    delete bm; delete dec;
+    if (res != KErrNone) { LogPath("Gagal decode [kode lebar tinggi]: ", aPath, res, full.iWidth, full.iHeight); return false; }
+    LogPath("Sampul OK: ", aPath, full.iWidth, full.iHeight);
+    return true;
 }
 
 void CNgbaView::AddDir(const TDesC& aDir, Game* out, int& n, int max) {
@@ -242,6 +290,8 @@ void CNgbaView::AddDir(const TDesC& aDir, Game* out, int& n, int max) {
         TInt dot = e.iName.LocateReverse('.'); TPtrC base = e.iName.Left(dot > 0 ? dot : e.iName.Length());
         TBuf8<64> t8; t8.Copy(base.Left(63)); for (TInt k = 0; k < t8.Length(); ++k) if (t8[k] == '_') t8[k] = ' ';
         memcpy(g.title, t8.Ptr(), t8.Length()); g.title[t8.Length()] = 0;
+        LogPath("Game: ", full, e.iSize);
+        LoadCover(aDir, base, g);
         ++n;
     }
     delete dir;
@@ -254,15 +304,6 @@ static int CmpNoCase(const char* a, const char* b) {
 static void SortGames(Game* g, int n) {           // urut judul (tidak peka huruf besar/kecil), sisip sederhana
     for (int i = 1; i < n; ++i) { Game t = g[i]; int j = i - 1;
         while (j >= 0 && CmpNoCase(g[j].title, t.title) > 0) { g[j + 1] = g[j]; --j; } g[j + 1] = t; }
-}
-
-// sampul dimuat sesuai kebutuhan: folder dan nama dasar diambil dari path game
-void CNgbaView::LoadCover(Game& g) {
-    TFileName full; ToDes(g.path, full);
-    TInt slash = full.LocateReverse('\\'); if (slash < 0) return;
-    TPtrC dir = full.Left(slash + 1); TPtrC name = full.Mid(slash + 1);
-    TInt dot = name.LocateReverse('.');
-    LoadCover(dir, name.Left(dot > 0 ? dot : name.Length()), g);
 }
 
 int CNgbaView::ScanGames(Game* out, int max) {

@@ -5,9 +5,7 @@
 #include "canvas.h"
 
 #define MAX_GAMES 256
-#define COVER_BUDGET (2 * 1024 * 1024)   // batas RAM untuk semua sampul (byte)
-#define COVER_MAX_BYTES (192 * 192 * 2)  // sampul terbesar
-struct Game { char title[64]; char path[260]; Image cover; int coverState; };   // 0 belum dimuat, 1 di memori, 2 tidak punya sampul
+struct Game { char title[64]; char path[260]; Image cover; };
 
 enum { AL_LEFT = 1, AL_RIGHT = 2, AL_HCENTER = 4, AL_TOP = 8, AL_VCENTER = 32 };
 
@@ -19,7 +17,6 @@ class IPlatform {
 public:
     virtual ~IPlatform() {}
     virtual int  ScanGames(Game* out, int max) = 0;
-    virtual void LoadCover(Game& g) = 0;                 // isi g.cover bila ada gambarnya
     virtual void DrawText(Canvas& c, int x, int y, int w, int h, int align, const char* s, int px, bool bold, unsigned rgb) = 0;
     virtual int  TextWidth(const char* s, int px, bool bold) = 0;
     virtual void SetOrientation(int mode) = 0;           // 0 Auto, 1 Landscape, 2 Potret, 3 Landscape terbalik, 4 Potret terbalik
@@ -27,6 +24,7 @@ public:
     virtual void SaveBlob(const char* name, const char* data, int len) = 0;
     virtual void MakeDirs(const char* path) = 0;
     virtual void Quit() = 0;
+    virtual void Log(const char* msg) = 0;               // log otomatis ke folder E:/GBA/log
     virtual void Invalidate() = 0;
     virtual void SetTimer(int ms) = 0;                   // 0 = hentikan
     virtual long long NowUs() = 0;
