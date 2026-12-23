@@ -201,7 +201,7 @@ void CNgbaView::LoadCover(const TDesC& aDir, const TDesC& aBase, Game& g) {
     for (TInt e = 0; e < 3; ++e) { TPtrC ex(exts[e]); cand[nc].Copy(aDir); cand[nc].Append(_L("covers\\")); cand[nc].Append(aBase); cand[nc].Append(ex); ++nc; }
     for (TInt i = 0; i < nc; ++i) {
         TEntry en; if (iFs.Entry(cand[i], en) != KErrNone) continue;
-        CImageDecoder* dec = 0; TRAPD(err, dec = CImageDecoder::FileNewL(iFs, cand[i]));
+        CImageDecoder* dec = 0; TRAPD(err, dec = CImageDecoder::FileNewL(iFs, cand[i], CImageDecoder::EOptionAlwaysThread));   // thread terpisah: WaitForRequest di bawah tidak boleh memblokir decoder
         if (err != KErrNone || !dec) continue;
         TSize sz = dec->FrameInfo().iOverallSizeInPixels;
         if (sz.iWidth > 0 && sz.iHeight > 0 && sz.iWidth <= 640 && sz.iHeight <= 640) {

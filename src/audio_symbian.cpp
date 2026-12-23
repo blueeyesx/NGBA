@@ -4,6 +4,7 @@
 // Bila data belum cukup satu blok penuh, yang dikirim adalah keheningan (bukan blok setengah terisi).
 #include "audio.h"
 #include "emu.h"
+#include "ngba_glue.h"
 #include <e32base.h>
 #include <mda/common/audio.h>
 #include <mdaaudiooutputstream.h>
@@ -25,8 +26,7 @@ public:
     }
     void MaoscOpenComplete(TInt aError) {
         if (aError != KErrNone || iStopped) return;
-        TRAPD(err, iStream->SetAudioPropertiesL(RateConst(iRate), TMdaAudioDataSettings::EChannelsStereo));
-        if (err != KErrNone) return;
+        if (!Negotiate()) return;
         iStream->SetVolume(iStream->MaxVolume());
         iStream->SetPriority(EPriorityNormal, EMdaPriorityPreferenceTime);
         Fill(0); Fill(1);
@@ -36,14 +36,16 @@ public:
         TInt idx = (aBuffer.Ptr() == iBuf[0]->Ptr()) ? 0 : 1;
         Fill(idx);
     }
-    void MaoscPlayComplete(TInt) {}
+    void MaoscPlayComplete(TInt aError) {
+        // Emulator terlambat mengisi buffer -> stream berhenti; isi ulang agar suara lanjut.
+        if (!iStopped && aError == KErrUnderflow) { Fill(0); Fill(1); }
+    }
 private:
     CNgbaAudio() : iStream(0), iStopped(EFalse) { iBuf[0] = iBuf[1] = 0; }
     void ConstructL(TInt aRate) {
         iRate = aRate;
-        iChunk = aRate / 40;                                 // ~25 ms
-        iBuf[0] = HBufC8::NewL(iChunk * 4);
-        iBuf[1] = HBufC8::NewL(iChunk * 4);
+        iBuf[0] = HBufC8::NewL(48000 / 40 * 4);              // cukup untuk laju tertinggi
+        iBuf[1] = HBufC8::NewL(48000 / 40 * 4);
         iStream = CMdaAudioOutputStream::NewL(*this);
         TMdaAudioDataSettings settings;
         iStream->Open(&settings);
@@ -59,16 +61,37 @@ private:
         default:    return TMdaAudioDataSettings::ESampleRate32000Hz;
         }
     }
+    // Tidak semua ponsel menerima 32 kHz stereo: coba format lain sampai ada yang diterima.
+    TBool Negotiate() {
+        const TInt rates[5] = { iRate, 44100, 22050, 16000, 8000 };
+        for (TInt ch = 2; ch >= 1; --ch) {
+            for (TInt i = 0; i < 5; ++i) {
+                TRAPD(err, iStream->SetAudioPropertiesL(RateConst(rates[i]),
+                    ch == 2 ? TMdaAudioDataSettings::EChannelsStereo : TMdaAudioDataSettings::EChannelsMono));
+                if (err != KErrNone) continue;
+                iChannels = ch;
+                iChunk = rates[i] / 40;                      // ~25 ms
+                if (rates[i] != iRate) { iRate = rates[i]; ngba_set_audio_rate(iRate); }
+                return ETrue;
+            }
+        }
+        return EFalse;
+    }
     void Fill(TInt aIdx) {
         TPtr8 p = iBuf[aIdx]->Des();
         p.SetLength(iChunk * 4);
-        Emu::Get().PullAudio((short*)p.Ptr(), iChunk);
+        short* s = (short*)p.Ptr();
+        Emu::Get().PullAudio(s, iChunk);
+        if (iChannels == 1) {                                // gabungkan stereo -> mono di tempat
+            for (TInt i = 0; i < iChunk; ++i) s[i] = (short)((s[i * 2] + s[i * 2 + 1]) / 2);
+            p.SetLength(iChunk * 2);
+        }
         TRAPD(err, iStream->WriteL(*iBuf[aIdx]));
         (void)err;
     }
     CMdaAudioOutputStream* iStream;
     HBufC8* iBuf[2];
-    TInt iRate, iChunk;
+    TInt iRate, iChunk, iChannels;
     TBool iStopped;
 };
 

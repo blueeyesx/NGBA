@@ -3,6 +3,7 @@
 #include <mgba/core/config.h>
 #include <mgba/core/blip_buf.h>
 #include <mgba/core/serialize.h>
+#include <mgba/core/log.h>
 #include <mgba/gba/core.h>
 #include <mgba/gba/interface.h>
 #include <mgba/internal/gba/gba.h>
@@ -27,6 +28,12 @@ static int g_rHead = 0, g_rCount = 0;
 static short* g_tmp = 0;
 static char g_err[160] = "";
 static struct VFile* g_romVf = 0;
+
+/* Tanpa logger, mGBA memakai printf: di Symbian itu membuka jendela konsol di atas aplikasi. */
+static void silentLog(struct mLogger* logger, int category, enum mLogLevel level, const char* format, va_list args) {
+	(void) logger; (void) category; (void) level; (void) format; (void) args;
+}
+static struct mLogger g_logger;
 
 static const char* baseName(const char* p) {
 	const char* s = p;
@@ -67,6 +74,10 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 		if (!rom) { free(g_romBuf); g_romBuf = 0; setErr("VFile ROM gagal"); return 5; }
 	}
 	g_romVf = rom;
+
+	g_logger.log = silentLog;
+	g_logger.filter = 0;
+	mLogSetDefaultLogger(&g_logger);
 
 	g_core = GBACoreCreate();
 	if (!g_core) { setErr("GBACoreCreate gagal"); ngba_unload(); return 10; }
