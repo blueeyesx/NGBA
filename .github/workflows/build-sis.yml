@@ -215,13 +215,36 @@ jobs:
           test -f "$RUNNER_TEMP/ensymble/ensymble.py"
           mkdir -p "$RUNNER_TEMP/ngba-pack"
           cp -a "$OUT/FP1" "$OUT/FP2" "$RUNNER_TEMP/ngba-pack/"
+          # Ensymble memakai "openssl dgst -dss1" yang sudah dihapus sejak OpenSSL 1.1.
+          # Bungkus openssl: ganti -dss1 dengan -sha1 dan simpan pesan galat aslinya.
+          mkdir -p "$RUNNER_TEMP/ssl-shim"
+          cat > "$RUNNER_TEMP/ssl-shim/openssl" <<'SSLWRAP'
+          #!/bin/sh
+          n=$#
+          while [ "$n" -gt 0 ]; do
+            a=$1; shift
+            [ "$a" = "-dss1" ] && a=-sha1
+            set -- "$@" "$a"
+            n=$((n-1))
+          done
+          echo "openssl $1 $2" >> /work/openssl.log
+          /usr/bin/openssl "$@" 2> /tmp/ssl.err
+          r=$?
+          cat /tmp/ssl.err >> /work/openssl.log
+          cat /tmp/ssl.err >&2
+          exit $r
+          SSLWRAP
+          chmod +x "$RUNNER_TEMP/ssl-shim/openssl"
           docker run --rm \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             -v "$RUNNER_TEMP/ngba-pack:/work" \
             -v "$RUNNER_TEMP/ensymble:/ensymble:ro" \
+            -v "$RUNNER_TEMP/ssl-shim:/shim:ro" \
             -w /work \
             python:2.7-slim-buster \
             sh -ec '
+              export PATH="/shim:$PATH"
+              trap "cat /work/openssl.log 2>/dev/null || true" EXIT
               command -v openssl
               for ed in FP1 FP2; do
                 python /ensymble/ensymble.py simplesis \
