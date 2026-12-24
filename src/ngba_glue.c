@@ -31,7 +31,9 @@ static struct VFile* g_romVf = 0;
 
 /* Tanpa logger, mGBA memakai printf: di Symbian itu membuka jendela konsol di atas aplikasi. */
 static void silentLog(struct mLogger* logger, int category, enum mLogLevel level, const char* format, va_list args) {
-	(void) logger; (void) category; (void) level; (void) format; (void) args;
+	(void) logger; (void) category; (void) args;
+	static int n = 0;
+	if ((level & (mLOG_FATAL | mLOG_ERROR)) && n < 10) { ++n; ngba_trace(format); }
 }
 static struct mLogger g_logger;
 
@@ -60,13 +62,16 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 	g_rate = audioRate;
 
 	{   /* ROM -> memori */
-		FILE* f = fopen(romPath, "rb");
+		FILE* f;
+		ngba_trace("L1 buka ROM");
+		f = fopen(romPath, "rb");
 		long sz; size_t got;
 		if (!f) { setErr("ROM tidak bisa dibuka"); return 1; }
 		fseek(f, 0, SEEK_END); sz = ftell(f); fseek(f, 0, SEEK_SET);
 		if (sz < 0xC0 || sz > 0x2000000) { fclose(f); setErr("ukuran ROM tidak valid"); return 2; }
 		g_romBuf = malloc((size_t) sz);
 		if (!g_romBuf) { fclose(f); setErr("memori tidak cukup untuk ROM"); return 3; }
+		ngba_trace("L2 baca ROM");
 		got = fread(g_romBuf, 1, (size_t) sz, f);
 		fclose(f);
 		if (got != (size_t) sz) { free(g_romBuf); g_romBuf = 0; setErr("ROM terpotong saat dibaca"); return 4; }
@@ -79,9 +84,12 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 	g_logger.filter = 0;
 	mLogSetDefaultLogger(&g_logger);
 
+	ngba_trace("L3 buat core");
 	g_core = GBACoreCreate();
 	if (!g_core) { setErr("GBACoreCreate gagal"); ngba_unload(); return 10; }
+	ngba_trace("L4 init core");
 	if (!g_core->init(g_core)) { setErr("core init gagal"); free(g_core); g_core = 0; ngba_unload(); return 11; }
+	ngba_trace("L5 config");
 	mCoreInitConfig(g_core, NULL);   /* wajib: _GBACoreReset membaca konfigurasi */
 
 	memset(g_video, 0, sizeof(g_video));
@@ -98,6 +106,7 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 		}
 	}
 
+	ngba_trace("L6 loadROM");
 	if (!g_core->loadROM(g_core, rom)) {
 		setErr("ROM ditolak core (bukan ROM GBA?)");
 		g_romVf = 0;                    /* loadROM gagal: VFile masih milik kita */
@@ -125,9 +134,16 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 		memcpy(savePath + dl + 1, bn, n);
 		strcpy(savePath + dl + 1 + n, ".sav");
 	}
-	sv = VFileOpen(savePath, O_CREAT | O_RDWR);
+	ngba_trace("L7 file save");
+	/* USE_VFS_FILE mengabaikan O_CREAT ("r+b"): buat dulu file yang belum ada. */
+	{
+		FILE* s = fopen(savePath, "ab");
+		if (s) fclose(s);
+	}
+	sv = VFileOpen(savePath, O_RDWR);
 	if (sv) g_core->loadSave(g_core, sv);
 
+	ngba_trace("L8 siapkan audio");
 	{   /* audio: blip di clock core -> laju keluaran */
 		blip_set_rates(g_core->getAudioChannel(g_core, 0), g_core->frequency(g_core), g_rate);
 		blip_set_rates(g_core->getAudioChannel(g_core, 1), g_core->frequency(g_core), g_rate);
@@ -138,7 +154,9 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 	g_rHead = g_rCount = 0;
 
 	g_keys = 0; g_fc = 0; g_rendered = 1;
+	ngba_trace("L9 reset core");
 	g_core->reset(g_core);
+	ngba_trace("L10 reset selesai");
 	((struct GBA*) g_core->board)->video.frameskip = g_skip;
 	return 0;
 }

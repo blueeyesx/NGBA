@@ -19,6 +19,7 @@ int  ngba_load(const char* romPath, const char* biosPath, const char* saveDir, i
 void ngba_unload(void);
 int  ngba_running(void);
 const char* ngba_error(void);
+void ngba_trace(const char* msg);   /* diisi oleh ngba_app.cpp */
 
 void ngba_run_frame(void);                 /* jalankan 1 frame GBA + tarik audio ke ring */
 void ngba_set_key(int id, int down);

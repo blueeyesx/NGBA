@@ -25,6 +25,7 @@ static void WriteLog(const TDesC8& aLine, TBool aReset = EFalse) {
         if (err != KErrNone) continue;
         TInt pos = 0; f.Seek(ESeekEnd, pos);
         f.Write(aLine); _LIT8(KEol, "\r\n"); f.Write(KEol);
+        f.Flush();
         f.Close();
         break;
     }
@@ -36,6 +37,8 @@ static void LogPath(const char* aTag, const TDesC& aPath, TInt aA = 0, TInt aB =
     _LIT8(KNum, " [%d %d %d]"); l.AppendFormat(KNum, aA, aB, aC);
     WriteLog(l);
 }
+
+extern "C" void ngba_trace(const char* s) { WriteLog(TPtrC8((const TUint8*)s)); }
 
 // ---------------- log startup (diagnosa) ----------------
 // Menulis ke C:\Data\NGBA\boot.txt. Tidak butuh cleanup stack, aman dipanggil dari E32Main.

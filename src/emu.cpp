@@ -21,7 +21,9 @@ bool Emu::Load(const char* rom, const char* biosDir, const char* saveDir) {
     m_running = true; m_late = false; m_curSkip = 0;
     ngba_audio_enable(m_audioOn ? 1 : 0);
     ApplySkip();
+    ngba_trace("L11 mulai audio");
     if (m_audioOn) ngbaAudioStart(m_rate);
+    ngba_trace("L12 audio dipanggil");
     return true;
 }
 
