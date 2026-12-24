@@ -339,7 +339,11 @@ struct NgbaUi::Impl {
         case MI_AUDIO: strcpy(o, "Audio  >"); break;
         case MI_CONTROLS: strcpy(o, "Atur tombol  >"); break;
         case MI_EXIT: strcpy(o, "Keluar ke daftar game"); break;
-        case MI_VIEW: sprintf(o, "Tampilan: %s", view == 3 ? "Native (240x160)" : view == 4 ? "Regang penuh" : "Penuh 3:2"); break;
+        case MI_VIEW:
+            if (view == 3) strcpy(o, "Tampilan: Native (240x160)");
+            else if (view == 4) strcpy(o, "Tampilan: Regang penuh");
+            else { int x, y, w, h; TargetRect(240, 160, &x, &y, &w, &h); sprintf(o, "Tampilan: Penuh 3:2 (%dx%d)", w, h); }
+            break;
         case MI_ORIENT: sprintf(o, "Orientasi layar: %s", ORIENT_NAME[orient]); break;
         case MI_FILTER: sprintf(o, "Filter: %s", fltName(filter)); break;
         case MI_SCANLV: sprintf(o, "Level Scanlines: %s", scanLevel == 0 ? "Tipis" : scanLevel == 2 ? "Tebal" : "Sedang"); break;
