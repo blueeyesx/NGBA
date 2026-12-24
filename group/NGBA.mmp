@@ -16,7 +16,9 @@ MACRO           MINIMAL_CORE=2
 MACRO           USE_VFS_FILE
 MACRO           HAVE_STRDUP
 
+ALWAYS_BUILD_AS_ARM
 OPTION GCCE     -O3 -fomit-frame-pointer -fno-strict-aliasing
+OPTION GCCE     -march=armv6 -mtune=arm1136jf-s
 OPTION GCCE     -std=gnu99
 
 USERINCLUDE     ..\src
