@@ -1,5 +1,6 @@
 #include "canvas.h"
 #include <math.h>
+#include <string.h>
 
 static inline unsigned short pk(int r, int g, int b) { return (unsigned short)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)); }
 
@@ -139,12 +140,18 @@ void cvBlit(Canvas& c, const unsigned short* src, int ss, int sw, int sh, int dx
         if (smooth) { int fx = ((i * 2 + 1) * sw * 128) / dw - 128; if (fx < 0) fx = 0; xm[i] = fx >> 8; xf[i] = fx & 255; if (xm[i] >= sw - 1) { xm[i] = sw - 1; xf[i] = 0; } }
         else xm[i] = (i * sw) / dw;
     }
+    const int i0 = dx < 0 ? -dx : 0, i1 = dx + dw > c.w ? c.w - dx : dw;   // potong sekali, bukan per piksel
+    int lastSy = -1; const unsigned short* lastRow = 0;
     for (int j = 0; j < dh; ++j) {
         int y = dy + j; if (y < 0 || y >= c.h) continue;
         unsigned short* d = c.px + y * c.stride;
         if (!smooth) {
-            const unsigned short* s = src + ((j * sh) / dh) * ss;
-            for (int i = 0; i < dw; ++i) { int x = dx + i; if (x >= 0 && x < c.w) d[x] = s[xm[i]]; }
+            int sy = (j * sh) / dh;
+            unsigned short* o = d + dx + i0;
+            if (sy == lastSy) { memcpy(o, lastRow, (i1 - i0) * 2); continue; }   // baris sama: salin saja
+            const unsigned short* s = src + sy * ss;
+            for (int i = i0; i < i1; ++i) d[dx + i] = s[xm[i]];
+            lastSy = sy; lastRow = o;
         } else {
             int fy = ((j * 2 + 1) * sh * 128) / dh - 128; if (fy < 0) fy = 0; int y0 = fy >> 8, wy = fy & 255; if (y0 >= sh - 1) { y0 = sh - 1; wy = 0; }
             const unsigned short* s0 = src + y0 * ss; const unsigned short* s1 = src + (y0 + 1 < sh ? y0 + 1 : y0) * ss;

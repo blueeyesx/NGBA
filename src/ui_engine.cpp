@@ -222,9 +222,12 @@ struct NgbaUi::Impl {
         *x = (W - tw) / 2; *y = (H - th) / 2; *w = tw; *h = th;
     }
     void DrawGame(Canvas& c) {
-        cvFill(c, 0, 0, c.w, c.h, 0);
+        if (!Emu::Get().Running()) cvFill(c, 0, 0, c.w, c.h, 0);
         if (Emu::Get().Running()) {
             int tx, ty, tw, th; TargetRect(NGBA_W, NGBA_H, &tx, &ty, &tw, &th);
+            // hitamkan hanya tepi di luar gambar game (hemat CPU tiap frame)
+            cvFill(c, 0, 0, c.w, ty, 0); cvFill(c, 0, ty + th, c.w, c.h - ty - th, 0);
+            cvFill(c, 0, ty, tx, th, 0); cvFill(c, tx + tw, ty, c.w - tx - tw, th, 0);
             const unsigned short* src = Emu::Get().Frame(); int ow = 0, oh = 0;
             int eff = fltPlan(filter, NGBA_W, NGBA_H, tw, th, &ow, &oh);
             if (eff == FLT_NONE) cvBlit(c, src, NGBA_W, NGBA_W, NGBA_H, tx, ty, tw, th, false);
