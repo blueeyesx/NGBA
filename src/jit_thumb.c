@@ -1,7 +1,11 @@
 /* Dynarec NGBA tahap 2: terjemahkan instruksi ALU Thumb (r0-r7) menjadi kode ARM.
  * Kode hasil: void f(u32* reg /r0/, u32* cpsr /r1/). Hanya memakai r2, r3, r12 (tidak perlu push).
- * BELUM disambungkan ke inti mGBA: belum mengubah kecepatan game. */
+ * Tahap 3: deretan instruksi ALU dijalankan sebagai kode ARM; sisanya tetap interpreter mGBA. */
 #include "jit_thumb.h"
+#include <mgba-util/common.h>
+#include <mgba/internal/arm/arm.h>
+#include <mgba/internal/arm/macros.h>
+#include <string.h>
 
 typedef unsigned int u32;
 
@@ -130,3 +134,73 @@ int jit_selftest(unsigned int* buf, JitSync sync, unsigned int* badOp) {
 	}
 	return 0;
 }
+
+/* ---- tahap 3: sambungan ke loop CPU mGBA ---- */
+#define BMIN 3        /* blok lebih pendek lebih mahal daripada interpreter */
+#define BMAX 12
+#define NBLOCK 4096
+struct Block { u32 pc; int n; unsigned short op[BMAX]; u32* code; };
+static struct Block blocks[NBLOCK];
+static u32 *codeBase, *codeEnd, *codeAt;
+static JitSync codeSync;
+unsigned int jit_native_count = 0;   /* instruksi yang dijalankan native (untuk log) */
+extern int (*ngbaJitHook)(struct ARMCore*);
+
+static int supported(u32 op) {
+	if ((op >> 13) <= 1) return 1;                       /* geser, ADD/SUB, imm8 */
+	if ((op >> 10) == 0x10) return (0xDF63 >> ((op >> 6) & 15)) & 1;
+	return 0;
+}
+
+static u32 fetch(struct ARMCore* cpu, int k) {   /* opcode ke-k dari instruksi berikutnya */
+	u32 v;
+	if (k < 2) return cpu->prefetch[k] & 0xFFFF;
+	LOAD_16(v, (cpu->gprs[ARM_PC] + 2 * (k - 1)) & cpu->memory.activeMask, cpu->memory.activeRegion);
+	return v & 0xFFFF;
+}
+
+static int jitRun(struct ARMCore* cpu) {
+	u32 pc, ops[BMAX];
+	struct Block* b;
+	int i, n, cost;
+	if (!supported(cpu->prefetch[0] & 0xFFFF) || !supported(cpu->prefetch[1] & 0xFFFF)) return 0;
+	pc = cpu->gprs[ARM_PC];
+	b = &blocks[(pc >> 1) & (NBLOCK - 1)];
+	n = b->n;
+	if (b->pc == pc && n) {   /* cocokkan opcode: kode di RAM bisa berubah */
+		for (i = 0; i < n; ++i) if (fetch(cpu, i) != b->op[i]) { n = 0; break; }
+	} else n = 0;
+	if (!n) {
+		while (n < BMAX) { u32 o = fetch(cpu, n); if (!supported(o)) break; ops[n++] = o; }
+		if (n < BMIN) return 0;
+		if (codeAt + BMAX * 4 + 16 > codeEnd) { memset(blocks, 0, sizeof(blocks)); codeAt = codeBase; }
+		b->pc = pc; b->n = n; b->code = codeAt;
+		for (i = 0; i < n; ++i) b->op[i] = (unsigned short) ops[i];
+		codeAt = emitBlock(codeAt, ops, n);
+		codeSync(b->code, codeAt);
+	}
+	/* jangan melewati event berikutnya (timer, video, interrupt) */
+	cost = 1 + cpu->memory.activeSeqCycles16;
+	if (cpu->cycles + (n - 1) * cost >= cpu->nextEvent) return 0;
+#ifdef __arm__
+	((void (*)(u32*, u32*)) b->code)((u32*) cpu->gprs, (u32*) &cpu->cpsr);
+#else   /* uji di PC: acuan C menggantikan kode ARM */
+	for (i = 0; i < n; ++i) refThumb((u32*) cpu->gprs, (u32*) &cpu->cpsr, b->op[i]);
+#endif
+	{
+		u32 p0 = fetch(cpu, n), p1 = fetch(cpu, n + 1);
+		cpu->prefetch[0] = p0;
+		cpu->prefetch[1] = p1;
+	}
+	cpu->gprs[ARM_PC] += 2 * n;
+	cpu->cycles += n * cost;
+	jit_native_count += n;
+	return 1;
+}
+
+void jit_attach(unsigned int* buf, unsigned int bytes, JitSync sync) {
+	memset(blocks, 0, sizeof(blocks));
+	codeBase = codeAt = buf; codeEnd = buf + bytes / 4; codeSync = sync;
+	ngbaJitHook = jitRun;
+}
+void jit_detach(void) { ngbaJitHook = 0; }

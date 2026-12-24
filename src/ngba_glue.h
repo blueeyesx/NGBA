@@ -19,7 +19,9 @@ int  ngba_load(const char* romPath, const char* biosPath, const char* saveDir, i
 void ngba_unload(void);
 int  ngba_running(void);
 const char* ngba_error(void);
-int ngba_jit_probe(void);            /* 1 = memori yang bisa dieksekusi berfungsi */
+int ngba_jit_probe(void);            /* 1 = tes penerjemah lulus */
+int ngba_jit_start(void);            /* aktifkan dynarec */
+void ngba_jit_stop(void);
 void ngba_trace(const char* msg);   /* diisi oleh ngba_app.cpp */
 
 void ngba_run_frame(void);                 /* jalankan 1 frame GBA + tarik audio ke ring */

@@ -21,8 +21,8 @@ bool Emu::Load(const char* rom, const char* biosDir, const char* saveDir) {
     m_running = true; m_late = false; m_curSkip = 0;
     ngba_audio_enable(m_audioOn ? 1 : 0);
     ApplySkip();
-    // Tahap 2 dynarec: hanya tes penerjemah, belum dipakai menjalankan game.
-    if (m_dynarec && !ngba_jit_probe()) ngba_trace("Dynarec: tidak lolos");
+    ngba_jit_stop();
+    if (m_dynarec) ngba_trace(ngba_jit_start() ? "Dynarec: AKTIF (tahap 3)" : "Dynarec: tidak bisa diaktifkan");
     ngba_trace("L11 mulai audio");
     if (m_audioOn) ngbaAudioStart(m_rate);
     ngba_trace("L12 audio dipanggil");

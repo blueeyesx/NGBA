@@ -43,6 +43,21 @@ extern "C" void ngba_trace(const char* s) { WriteLog(TPtrC8((const TUint8*)s)); 
 
 // Uji dynarec: terjemahkan instruksi Thumb ke memori kode, jalankan, bandingkan hasilnya.
 static void JitSyncCache(void* a, void* b) { User::IMB_Range(a, b); }
+static RChunk gJit;
+static TBool gJitOpen = EFalse;
+extern "C" int ngba_jit_probe(void);
+extern "C" void ngba_jit_stop(void) {
+    jit_detach();
+    if (gJitOpen) { gJit.Close(); gJitOpen = EFalse; }
+}
+extern "C" int ngba_jit_start(void) {
+    const TInt KSize = 0x40000;                 // 256 KB kode hasil terjemahan
+    if (!ngba_jit_probe()) return 0;            // hanya jalan bila tes lulus
+    if (gJit.CreateLocalCode(KSize, KSize) != KErrNone) return 0;
+    gJitOpen = ETrue;
+    jit_attach((unsigned int*)gJit.Base(), KSize, JitSyncCache);
+    return 1;
+}
 extern "C" int ngba_jit_probe(void) {
     RChunk chunk;
     if (chunk.CreateLocalCode(4096, 4096) != KErrNone) return 0;

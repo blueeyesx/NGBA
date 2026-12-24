@@ -1,3 +1,4 @@
+#include "jit_thumb.h"
 #include "ui_engine.h"
 #include "emu.h"
 #include "filters.h"
@@ -282,14 +283,16 @@ struct NgbaUi::Impl {
             if (now - next > 100000) next = now; now = pl->NowUs() - t0;
         }
         {   // catat FPS ke ngba.log tiap 5 detik (diagnosa performa)
-            static long long at = 0; static unsigned fc0 = 0; static int run = 0;
+            static long long at = 0; static unsigned fc0 = 0; static int run = 0; static unsigned jc0 = 0;
             long long t = pl->NowUs(); run += caught;
             if (at == 0 || t - at > 10000000) { at = t; fc0 = Emu::Get().FrameCount(); run = 0; }
             else if (t - at >= 5000000) {
                 double sec = (t - at) / 1000000.0; char m[80];
                 sprintf(m, "FPS game %d gambar %d layar %dx%d view %d filter %d", (int)(run / sec + 0.5),
                         (int)((Emu::Get().FrameCount() - fc0) / sec + 0.5), W, H, view, filter);
-                pl->Log(m); at = t; fc0 = Emu::Get().FrameCount(); run = 0;
+                pl->Log(m);
+                if (dynarec) { sprintf(m, "Dynarec native %u ribu instr/dtk", (unsigned)((jit_native_count - jc0) / sec / 1000)); pl->Log(m); }
+                jc0 = jit_native_count; at = t; fc0 = Emu::Get().FrameCount(); run = 0;
             }
         }
         unsigned fc = Emu::Get().FrameCount();
@@ -478,7 +481,7 @@ struct NgbaUi::Impl {
         else if (page == 1) { int cid = (sel >= 0 && sel < nitems) ? items[sel] : -1;
             strcpy(note, cid == MI_FILTER ? "Kiri/kanan = ganti filter. Scale2x/3x berat" : cid == MI_SCANLV ? "Hanya berlaku untuk Scanlines dan Scanlines Vivid" : cid == MI_ORIENT ? "Kiri/kanan = ganti orientasi layar" : cid == MI_FPSLOCK ? "Hemat CPU di 60/30/20/15/10; lainnya hanya batasi tampilan" : ""); }
         else if (page == 4) strcpy(note, "Pilih aksi, lalu tekan tombol fisik");
-        else if (page == 6) strcpy(note, "Dynarec: baru tes. *muat ulang game");
+        else if (page == 6) strcpy(note, "Dynarec percobaan. *muat ulang game");
         if (note[0]) Note(c, note, isMsg);
     }
 
