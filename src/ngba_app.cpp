@@ -66,7 +66,7 @@ public:
     static CTicker* NewL(CNgbaView* aView) { CTicker* t = new (ELeave) CTicker(aView); CleanupStack::PushL(t); t->ConstructL(); CleanupStack::Pop(t); return t; }
     void Schedule(TInt aMs) { Cancel(); if (aMs > 0) HighRes(TTimeIntervalMicroSeconds32(aMs * 1000)); }
 private:
-    CTicker(CNgbaView* aView) : CTimer(CActive::EPriorityStandard), iView(aView) { CActiveScheduler::Add(this); }
+    CTicker(CNgbaView* aView) : CTimer(CActive::EPriorityLow), iView(aView) { CActiveScheduler::Add(this); }
     void RunL() { iView->OnTick(); }
     CNgbaView* iView;
 };
@@ -373,6 +373,12 @@ void CNgbaAppUi::HandleCommandL(TInt aCommand) { if (aCommand == EEikCmdExit || 
 void CNgbaAppUi::HandleResourceChangeL(TInt aType) {
     CAknAppUi::HandleResourceChangeL(aType);
     if (aType == KEikDynamicLayoutVariantSwitch && iView) iView->SetRect(ApplicationRect());
+}
+
+// Pindah ke latar belakang: jeda game (menu terbuka), jadi tidak terus berbunyi.
+void CNgbaAppUi::HandleForegroundEventL(TBool aForeground) {
+    CAknAppUi::HandleForegroundEventL(aForeground);
+    if (!aForeground && iView) iView->Pause();
 }
 
 void CNgbaAppUi::HandleWsEventL(const TWsEvent& aEvent, CCoeControl* aDestination) {

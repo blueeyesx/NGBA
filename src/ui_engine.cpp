@@ -502,6 +502,7 @@ void NgbaUi::Resize(int w, int h) {
     d->fimgEff = -1; d->pl->Invalidate();
 }
 void NgbaUi::OpenMenu() { d->OpenMenu(); }
+void NgbaUi::Pause() { if (d->mode == MODE_GAME) d->OpenMenu(); }
 void NgbaUi::GoPage(int page, int sel) { d->GoPage(page, sel); }
 void NgbaUi::Key(int code, bool down, bool repeat) {
     int k = d->SwapDir(code);

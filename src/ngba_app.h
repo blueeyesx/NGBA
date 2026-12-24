@@ -24,6 +24,7 @@ public:
     void Shutdown();
     void HandleScan(TInt aScan, TBool aDown, TBool aRepeat);
     void OnTick();
+    void Pause() { if (iStarted && iUi) iUi->Pause(); }
     // IPlatform
     int  ScanGames(Game* out, int max);
     void DrawText(Canvas& c, int x, int y, int w, int h, int align, const char* s, int px, bool bold, unsigned rgb);
@@ -69,6 +70,7 @@ public:
     void HandleCommandL(TInt aCommand);
     void HandleWsEventL(const TWsEvent& aEvent, CCoeControl* aDestination);
     void HandleResourceChangeL(TInt aType);
+    void HandleForegroundEventL(TBool aForeground);
 private:
     CNgbaView* iView;
 };

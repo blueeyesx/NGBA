@@ -38,6 +38,7 @@ public:
     void Resize(int w, int h);
     void Key(int code, bool down, bool repeat);
     void Tick();
+    void Pause();   // jeda bila aplikasi ke latar belakang
     void Render(Canvas& c);
     bool Flip() const;   // true bila gambar akhir harus diputar 180 derajat oleh platform (orientasi terbalik)
     void Shutdown();
