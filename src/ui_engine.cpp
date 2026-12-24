@@ -281,6 +281,17 @@ struct NgbaUi::Impl {
             Emu::Get().RunFrame(); ++fpsRun; ++caught; next += step;
             if (now - next > 100000) next = now; now = pl->NowUs() - t0;
         }
+        {   // catat FPS ke ngba.log tiap 5 detik (diagnosa performa)
+            static long long at = 0; static unsigned fc0 = 0; static int run = 0;
+            long long t = pl->NowUs(); run += caught;
+            if (at == 0 || t - at > 10000000) { at = t; fc0 = Emu::Get().FrameCount(); run = 0; }
+            else if (t - at >= 5000000) {
+                double sec = (t - at) / 1000000.0; char m[80];
+                sprintf(m, "FPS game %d gambar %d layar %dx%d view %d filter %d", (int)(run / sec + 0.5),
+                        (int)((Emu::Get().FrameCount() - fc0) / sec + 0.5), W, H, view, filter);
+                pl->Log(m); at = t; fc0 = Emu::Get().FrameCount(); run = 0;
+            }
+        }
         unsigned fc = Emu::Get().FrameCount();
         if (fc != lastFc) {
             lastFc = fc; bool draw = true;

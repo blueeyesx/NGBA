@@ -8,6 +8,7 @@
 #include <mgba/gba/interface.h>
 #include <mgba/internal/gba/gba.h>
 #include <mgba/internal/gba/input.h>
+#include <mgba/internal/gba/overrides.h>   /* IDLE_LOOP_NONE */
 #include <mgba-util/vfs.h>
 #include <string.h>
 #include <stdio.h>
@@ -157,6 +158,15 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 	ngba_trace("L9 reset core");
 	g_core->reset(g_core);
 	ngba_trace("L10 reset selesai");
+	{   /* lewati putaran tunggu (idle loop) game: hemat CPU ARM yang diemulasikan */
+		struct GBA* gba = (struct GBA*) g_core->board;
+		if (gba->idleLoop == IDLE_LOOP_NONE) gba->idleOptimization = IDLE_LOOP_DETECT;
+	}
+#ifdef __thumb__
+	ngba_trace("Build: THUMB");
+#else
+	ngba_trace("Build: ARM");
+#endif
 	((struct GBA*) g_core->board)->video.frameskip = g_skip;
 	return 0;
 }
