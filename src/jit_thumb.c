@@ -148,7 +148,7 @@ extern int (*ngbaJitHook)(struct ARMCore*);
 
 static int supported(u32 op) {
 	if ((op >> 13) <= 1) return 1;                       /* geser, ADD/SUB, imm8 */
-	if ((op >> 10) == 0x10) return (0xDF63 >> ((op >> 6) & 15)) & 1;
+	if ((op >> 10) == 0x10) return (0xDD63 >> ((op >> 6) & 15)) & 1;
 	return 0;
 }
 
@@ -176,7 +176,7 @@ static int jitRun(struct ARMCore* cpu) {
 		if (codeAt + BMAX * 4 + 16 > codeEnd) { memset(blocks, 0, sizeof(blocks)); codeAt = codeBase; }
 		b->pc = pc; b->n = n; b->code = codeAt;
 		for (i = 0; i < n; ++i) b->op[i] = (unsigned short) ops[i];
-		codeAt = emitBlock(codeAt, ops, n);
+		{ u32* end = emitBlock(codeAt, ops, n); if (!end) { b->n = 0; return 0; } codeAt = end; }
 		codeSync(b->code, codeAt);
 	}
 	/* jangan melewati event berikutnya (timer, video, interrupt) */
