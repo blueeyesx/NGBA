@@ -236,9 +236,15 @@ void ARMRun(struct ARMCore* cpu) {
 	}
 }
 
+/* NGBA: diisi dynarec; mengembalikan 1 bila sudah menjalankan instruksi. */
+int (*ngbaJitHook)(struct ARMCore*) = 0;
+
 void ARMRunLoop(struct ARMCore* cpu) {
 	if (cpu->executionMode == MODE_THUMB) {
 		while (cpu->cycles < cpu->nextEvent) {
+			if (ngbaJitHook && ngbaJitHook(cpu)) {
+				continue;
+			}
 			ThumbStep(cpu);
 		}
 	} else {
