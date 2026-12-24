@@ -17,7 +17,7 @@ enum { MODE_LIST = 0, MODE_GAME };
 
 enum {
     MI_RESUME = 0, MI_SAVE, MI_LOAD, MI_SLOT, MI_CPU, MI_VIDEO, MI_AUDIO, MI_CONTROLS, MI_EXIT,
-    MI_VIEW, MI_ORIENT, MI_FILTER, MI_ASKIP, MI_SKIP, MI_FPSLOCK, MI_FPS, MI_BACK,
+    MI_VIEW, MI_ORIENT, MI_FILTER, MI_ASKIP, MI_SKIP, MI_FPSLOCK, MI_FPS, MI_BACK, MI_SCANLV,
     MI_VOLP, MI_VOL, MI_AUDIOON, MI_RATE, MI_KEYS, MI_CLOCK, MI_SKIPBIOS, MI_LOG, MI_KEYRESET,
     MI_KEY0 = 100
 };
@@ -63,6 +63,8 @@ struct NgbaUi::Impl {
     IPlatform* pl; int W, H, mode, orient;
     Game games[MAX_GAMES]; int ngames; float pos, target; char listMsg[96];
     bool showFps, showLog, skipBios, audioOn, autoSkip; int skip, slot, view, vol, rateIdx, filter, fpsLock;
+    int scanLevel;
+    void StepScanLevel(int d) { scanLevel = (scanLevel + (d > 0 ? 1 : 2)) % 3; fltSetScanLevel(scanLevel); fimgEff = -1; DropBack(); }
     int mapKey[MAXMAP], mapId[MAXMAP], nmap;
     long long t0, next; unsigned lastFc; int fpsRun, fpsDraw; long long fpsT; char fpsText[48];
     unsigned short* fimg; int fimgW, fimgH, fimgEff, fimgTw, fimgTh; unsigned fimgFc;
@@ -74,7 +76,7 @@ struct NgbaUi::Impl {
         showFps(false), showLog(false), skipBios(true), audioOn(true), autoSkip(true), skip(1), slot(1), view(0), vol(100),
         rateIdx(2), filter(0), fpsLock(0), nmap(0), t0(0), next(0), lastFc(0), fpsRun(0), fpsDraw(0), fpsT(0),
         fimg(0), fimgW(0), fimgH(0), fimgEff(-1), fimgTw(0), fimgTh(0), fimgFc(0), nextDraw(0), keyMask(0), bg(0),
-        menuOpen(false), page(0), sel(0), waitAct(-1), nitems(0) {
+        scanLevel(1), menuOpen(false), page(0), sel(0), waitAct(-1), nitems(0) {
         listMsg[0] = 0; msg[0] = 0; fpsText[0] = 0; DefaultKeys();
     }
     ~Impl() { for (int i = 0; i < ngames; ++i) free(games[i].cover.px); free(fimg); free(bg); }
@@ -113,7 +115,8 @@ struct NgbaUi::Impl {
             else if (!strcmp(k, "fpslock")) fpsLock = iv; else if (!strcmp(k, "skipbios")) skipBios = iv;
             else if (!strcmp(k, "audio")) audioOn = iv; else if (!strcmp(k, "askip")) autoSkip = iv;
             else if (!strcmp(k, "skip")) skip = iv; else if (!strcmp(k, "slot")) slot = iv; else if (!strcmp(k, "view")) view = iv;
-            else if (!strcmp(k, "vol")) vol = iv; else if (!strcmp(k, "rate")) rateIdx = iv; else if (!strcmp(k, "filter")) filter = iv;
+            else if (!strcmp(k, "vol")) vol = iv; else if (!strcmp(k, "rate")) rateIdx = iv; else if (!strcmp(k, "filter") || !strcmp(k, "filter3")) filter = iv;
+            else if (!strcmp(k, "filter2")) filter = iv > 0 ? iv - 1 : 0;   // versi yang masih punya None + Nearest-neighbor else if (!strcmp(k, "scanlv")) scanLevel = iv;
             else if (!strcmp(k, "speed")) Emu::Get().SetSpeed(iv); else if (!strcmp(k, "orient")) orient = iv;
             else if (!strcmp(k, "key")) { int kc = 0, id = 0; if (sscanf(v, "%d,%d", &kc, &id) == 2 && nmap < MAXMAP) { mapKey[nmap] = kc; mapId[nmap] = id; ++nmap; haveKeys = true; } }
         }
@@ -122,12 +125,14 @@ struct NgbaUi::Impl {
         if (skip < 0 || skip > 4) skip = 1; if (autoSkip && skip == 0) skip = 1;
         if (slot < 1 || slot > 5) slot = 1; if (view != 0 && view != 3 && view != 4) view = 0;
         if (vol < 0) vol = 0; if (vol > 400) vol = 400; if (rateIdx < 0 || rateIdx >= NRATE) rateIdx = 2;
-        if (filter < 0 || filter >= FLT_COUNT) filter = 0; if (orient < 0 || orient > 4) orient = 0;
+        if (filter < 0 || filter >= FLT_COUNT) filter = 0;
+        if (scanLevel < 0 || scanLevel > 2) scanLevel = 1;
+        fltSetScanLevel(scanLevel); if (orient < 0 || orient > 4) orient = 0;
     }
     void SaveSettings() {
         char b[2048]; int n = 0;
-        n += sprintf(b + n, "showfps=%d\nshowlog=%d\nfpslock=%d\nskipbios=%d\naudio=%d\naskip=%d\nskip=%d\nslot=%d\nview=%d\nvol=%d\nrate=%d\nfilter=%d\nspeed=%d\norient=%d\n",
-            showFps, showLog, fpsLock, skipBios, audioOn, autoSkip, skip, slot, view, vol, rateIdx, filter, Emu::Get().Speed(), orient);
+        n += sprintf(b + n, "showfps=%d\nshowlog=%d\nfpslock=%d\nskipbios=%d\naudio=%d\naskip=%d\nskip=%d\nslot=%d\nview=%d\nvol=%d\nrate=%d\nfilter3=%d\nspeed=%d\norient=%d\nscanlv=%d\n",
+            showFps, showLog, fpsLock, skipBios, audioOn, autoSkip, skip, slot, view, vol, rateIdx, filter, Emu::Get().Speed(), orient, scanLevel);
         for (int i = 0; i < nmap && n < 1900; ++i) n += sprintf(b + n, "key=%d,%d\n", mapKey[i], mapId[i]);
         pl->SaveBlob("settings.ini", b, n);
     }
@@ -223,7 +228,7 @@ struct NgbaUi::Impl {
             const unsigned short* src = Emu::Get().Frame(); int ow = 0, oh = 0;
             int eff = fltPlan(filter, NGBA_W, NGBA_H, tw, th, &ow, &oh);
             if (eff == FLT_NONE) cvBlit(c, src, NGBA_W, NGBA_W, NGBA_H, tx, ty, tw, th, false);
-            else if (eff == FLT_NEAREST) cvBlit(c, src, NGBA_W, NGBA_W, NGBA_H, tx, ty, tw, th, true);
+            else if (eff == FLT_BILINEAR) cvBlit(c, src, NGBA_W, NGBA_W, NGBA_H, tx, ty, tw, th, true);
             else {
                 unsigned fc = Emu::Get().FrameCount();
                 if (!(fimg && fc == fimgFc && eff == fimgEff && fimgTw == tw && fimgTh == th)) {
@@ -304,7 +309,7 @@ struct NgbaUi::Impl {
         int n = 0; int* ids = items;
         if (page == 0) { int a[] = { MI_RESUME, MI_SAVE, MI_LOAD, MI_SLOT, MI_CPU, MI_VIDEO, MI_AUDIO, MI_CONTROLS, MI_EXIT }; for (int i = 0; i < 9; ++i) ids[n++] = a[i]; }
         else if (page == 6) { int a[] = { MI_CLOCK, MI_SKIPBIOS, MI_LOG, MI_BACK }; for (int i = 0; i < 4; ++i) ids[n++] = a[i]; }
-        else if (page == 1) { int a[] = { MI_VIEW, MI_ORIENT, MI_FILTER, MI_ASKIP, MI_SKIP, MI_FPSLOCK, MI_FPS, MI_BACK }; for (int i = 0; i < 8; ++i) ids[n++] = a[i]; }
+        else if (page == 1) { int a[] = { MI_VIEW, MI_ORIENT, MI_FILTER, MI_SCANLV, MI_ASKIP, MI_SKIP, MI_FPSLOCK, MI_FPS, MI_BACK }; for (int i = 0; i < 9; ++i) ids[n++] = a[i]; }
         else if (page == 2) { int a[] = { MI_VOLP, MI_VOL, MI_AUDIOON, MI_RATE, MI_BACK }; for (int i = 0; i < 5; ++i) ids[n++] = a[i]; }
         else if (page == 3) { int a[] = { MI_KEYS, MI_BACK }; for (int i = 0; i < 2; ++i) ids[n++] = a[i]; }
         else { for (int i = 0; i < NACT; ++i) ids[n++] = MI_KEY0 + i; ids[n++] = MI_KEYRESET; ids[n++] = MI_BACK; }
@@ -331,9 +336,10 @@ struct NgbaUi::Impl {
         case MI_AUDIO: strcpy(o, "Audio  >"); break;
         case MI_CONTROLS: strcpy(o, "Atur tombol  >"); break;
         case MI_EXIT: strcpy(o, "Keluar ke daftar game"); break;
-        case MI_VIEW: sprintf(o, "Tampilan: %s", view == 3 ? "Native 1:1 (240x160)" : view == 4 ? "Regang penuh" : "Penuh 3:2"); break;
+        case MI_VIEW: sprintf(o, "Tampilan: %s", view == 3 ? "Native (240x160)" : view == 4 ? "Regang penuh" : "Penuh 3:2"); break;
         case MI_ORIENT: sprintf(o, "Orientasi layar: %s", ORIENT_NAME[orient]); break;
         case MI_FILTER: sprintf(o, "Filter: %s", fltName(filter)); break;
+        case MI_SCANLV: sprintf(o, "Level Scanlines: %s", scanLevel == 0 ? "Tipis" : scanLevel == 2 ? "Tebal" : "Sedang"); break;
         case MI_ASKIP: sprintf(o, "Frameskip Auto: %s", autoSkip ? "ON" : "OFF"); break;
         case MI_SKIP: { const char* n[5] = { "Mati", "1", "2", "3", "1.5" }; sprintf(o, "Frameskip: %s", n[skip]); break; }
         case MI_FPSLOCK: if (fpsLock > 0) sprintf(o, "Kunci FPS: %d FPS", fpsLock); else strcpy(o, "Kunci FPS: OFF"); break;
@@ -372,6 +378,7 @@ struct NgbaUi::Impl {
         case MI_VIEW: view = (view == 0) ? 3 : (view == 3 ? 4 : 0); break;
         case MI_ORIENT: StepOrient(1); break;
         case MI_FILTER: filter = (filter + 1) % FLT_COUNT; fimgEff = -1; break;
+        case MI_SCANLV: StepScanLevel(1); break;
         case MI_ASKIP: autoSkip = !autoSkip; if (autoSkip) skip = 1; break;
         case MI_SKIP: { static const int ORDER[5] = { 0, 1, 4, 2, 3 }, AORDER[4] = { 1, 4, 2, 3 };
             const int* o = autoSkip ? AORDER : ORDER; int n = autoSkip ? 4 : 5, k = 0; while (k < n && o[k] != skip) ++k; skip = o[(k + 1) % n]; break; }
@@ -407,6 +414,7 @@ struct NgbaUi::Impl {
             else if (id == MI_CLOCK) { Emu::Get().SetSpeed(StepSpeed(Emu::Get().Speed(), d)); SaveSettings(); }
             else if (id == MI_FILTER) { filter = (filter + d + FLT_COUNT) % FLT_COUNT; fimgEff = -1; Apply(); SaveSettings(); }
             else if (id == MI_ORIENT) { StepOrient(d); SaveSettings(); }
+            else if (id == MI_SCANLV) { StepScanLevel(d); SaveSettings(); }
         }
         pl->Invalidate();
     }
@@ -448,7 +456,7 @@ struct NgbaUi::Impl {
         if (isMsg) strcpy(note, msg);
         else if (waitAct >= 0) sprintf(note, "Tekan tombol untuk %s (soft key = batal)", ACTS[waitAct].name);
         else if (page == 1) { int cid = (sel >= 0 && sel < nitems) ? items[sel] : -1;
-            strcpy(note, cid == MI_FILTER ? "Kiri/kanan = ganti filter. Scale2x/3x berat" : cid == MI_ORIENT ? "Kiri/kanan = ganti orientasi layar" : cid == MI_FPSLOCK ? "Hemat CPU di 60/30/20/15/10; lainnya hanya batasi tampilan" : ""); }
+            strcpy(note, cid == MI_FILTER ? "Kiri/kanan = ganti filter. Scale2x/3x berat" : cid == MI_SCANLV ? "Hanya berlaku untuk Scanlines dan Scanlines Vivid" : cid == MI_ORIENT ? "Kiri/kanan = ganti orientasi layar" : cid == MI_FPSLOCK ? "Hemat CPU di 60/30/20/15/10; lainnya hanya batasi tampilan" : ""); }
         else if (page == 4) strcpy(note, "Pilih aksi, lalu tekan tombol fisik");
         else if (page == 6) strcpy(note, "*berlaku saat game dimuat ulang");
         if (note[0]) Note(c, note, isMsg);

@@ -1,11 +1,13 @@
 #pragma once
 // Filter video NGBA. Semua bekerja pada piksel RGB565 (format asli core: tanpa konversi ke 32-bit).
-// FLT_NONE = skala Qt tercepat (tanpa penghalusan); FLT_NEAREST = skala Qt dengan penghalusan (bilinear).
+// FLT_NONE = skala Qt tercepat (tanpa penghalusan); FLT_BILINEAR = skala Qt dengan penghalusan (bilinear).
 // Urutan di menu = urutan enum. Filter berat (HQ/xBRZ/FXAA) sengaja tidak ada: ARM11 330 MHz tidak sanggup.
-enum { FLT_NONE = 0, FLT_NEAREST, FLT_SCANLINES, FLT_SCANVIVID, FLT_VIVID, FLT_GBACOLOR, FLT_GRAY,
+enum { FLT_NONE = 0, FLT_BILINEAR, FLT_SCANLINES, FLT_SCANVIVID, FLT_VIVID, FLT_GBACOLOR, FLT_GRAY,
        FLT_SCALE2X, FLT_SCALE3X, FLT_COUNT };
 
 const char* fltName(int f);
+// Level garis Scanlines: 0 = tipis, 1 = sedang, 2 = tebal
+void fltSetScanLevel(int level);
 // Menentukan filter efektif dan ukuran keluarannya untuk layar target tw x th. Mengembalikan filter efektif.
 int  fltPlan(int f, int sw, int sh, int tw, int th, int* ow, int* oh);
 // true bila hasil (ow x oh) sebaiknya diperkecil dengan penghalusan oleh Qt

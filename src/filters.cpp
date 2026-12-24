@@ -2,7 +2,7 @@
 #include <math.h>
 #include <string.h>
 
-static const char* NAMES[FLT_COUNT] = { "None (cepat)", "Bilinear (halus, lambat)", "Scanlines", "Scanlines Vivid", "Vivid",
+static const char* NAMES[FLT_COUNT] = { "Nearest-neighbor", "Bilinear (halus, lambat)", "Scanlines", "Scanlines Vivid", "Vivid",
                                          "GBA Color", "Grayscale", "Scale2x", "Scale3x" };
 const char* fltName(int f) { return (f >= 0 && f < FLT_COUNT) ? NAMES[f] : "?"; }
 
@@ -10,12 +10,11 @@ int fltPlan(int f, int sw, int sh, int tw, int th, int* ow, int* oh) {
     *ow = sw; *oh = sh;
     switch (f) {
     case FLT_SCANLINES: case FLT_SCANVIVID:
-        if (th < sh * 2 - sh / 2) return FLT_NONE;        // layar terlalu kecil: garis scan tidak terlihat (skala < 1,5x)
         *ow = tw; *oh = th; return f;
     case FLT_SCALE2X: *ow = sw * 2; *oh = sh * 2; return f;
     case FLT_SCALE3X: *ow = sw * 3; *oh = sh * 3; return f;
     case FLT_VIVID: case FLT_GBACOLOR: case FLT_GRAY: return f;
-    default: return (f == FLT_NEAREST) ? FLT_NEAREST : FLT_NONE;   // NEAREST = diperbesar Qt dengan penghalusan
+    default: return (f == FLT_BILINEAR) ? FLT_BILINEAR : FLT_NONE;   // NEAREST = diperbesar Qt dengan penghalusan
     }
 }
 
@@ -62,7 +61,15 @@ static void buildLut(int which) {
     g_lut[which] = t;
 }
 
+static int g_scanLevel = 1;
+void fltSetScanLevel(int level) { g_scanLevel = level < 0 ? 0 : (level > 2 ? 2 : level); }
+
 static inline unsigned short dark75(unsigned short p) { return (unsigned short)(p - ((p >> 2) & 0x39E7)); }
+static inline unsigned short darkLine(unsigned short p) {   // tipis 87,5%, sedang 75%, tebal 50%
+    if (g_scanLevel == 0) return (unsigned short)(p - ((p >> 3) & 0x18E3));
+    if (g_scanLevel == 2) return (unsigned short)((p >> 1) & 0x7BEF);
+    return dark75(p);
+}
 static inline unsigned short dark50(unsigned short p) { return (unsigned short)((p >> 1) & 0x7BEF); }
 
 static void runLut(int which, const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds) {
@@ -84,10 +91,11 @@ static void runScan(bool vivid, const unsigned short* src, int ss, int sw, int s
     for (int y = 0; y < oh; ++y) {
         int sy = y * sh / oh;
         int frac = (y * sh) % oh;                       // 0..oh-1 -> posisi di dalam baris sumber
-        bool dark = frac * 100 >= oh * 55;              // 45% bawah baris sumber digelapkan
+        // skala kecil (< 1,5x, mis. Native/3:2): gelapkan tiap baris ke-3; skala besar: 45% bawah baris sumber
+        bool dark = (oh * 2 < sh * 3) ? (y % 3 == 2) : (frac * 100 >= oh * 55);
         const unsigned short* s = src + sy * ss; unsigned short* d = dst + y * ds;
-        if (t) { if (dark) for (int x = 0; x < ow; ++x) d[x] = dark75(t[s[xm[x]]]); else for (int x = 0; x < ow; ++x) d[x] = t[s[xm[x]]]; }
-        else   { if (dark) for (int x = 0; x < ow; ++x) d[x] = dark75(s[xm[x]]);    else for (int x = 0; x < ow; ++x) d[x] = s[xm[x]]; }
+        if (t) { if (dark) for (int x = 0; x < ow; ++x) d[x] = darkLine(t[s[xm[x]]]); else for (int x = 0; x < ow; ++x) d[x] = t[s[xm[x]]]; }
+        else   { if (dark) for (int x = 0; x < ow; ++x) d[x] = darkLine(s[xm[x]]);    else for (int x = 0; x < ow; ++x) d[x] = s[xm[x]]; }
     }
     delete[] xm;
 }
