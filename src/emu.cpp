@@ -6,7 +6,7 @@
 
 Emu& Emu::Get() { static Emu* e = 0; if (!e) e = new Emu; return *e; }   // pointer statis: tanpa guard objek statis (aman di Symbian)
 Emu::Emu() : m_running(false), m_speed(100), m_rate(32000), m_volume(100), m_level(0), m_lock(0), m_curSkip(0),
-    m_auto(true), m_late(false), m_audioOn(true), m_skipBios(true) { m_err[0] = 0; m_rom[0] = 0; m_saveDir[0] = 0; }
+    m_auto(true), m_late(false), m_audioOn(true), m_skipBios(true), m_dynarec(false) { m_err[0] = 0; m_rom[0] = 0; m_saveDir[0] = 0; }
 
 static void copyStr(char* d, const char* s, int cap) { strncpy(d, s, cap - 1); d[cap - 1] = 0; }
 
@@ -21,6 +21,8 @@ bool Emu::Load(const char* rom, const char* biosDir, const char* saveDir) {
     m_running = true; m_late = false; m_curSkip = 0;
     ngba_audio_enable(m_audioOn ? 1 : 0);
     ApplySkip();
+    // Tahap 2 dynarec: hanya tes penerjemah, belum dipakai menjalankan game.
+    if (m_dynarec && !ngba_jit_probe()) ngba_trace("Dynarec: tidak lolos");
     ngba_trace("L11 mulai audio");
     if (m_audioOn) ngbaAudioStart(m_rate);
     ngba_trace("L12 audio dipanggil");

@@ -1,5 +1,6 @@
 // NGBA - aplikasi Symbian native (S60 3rd Edition FP1/FP2), tanpa Qt.
 #include "ngba_app.h"
+#include "jit_thumb.h"
 #include <aknnotedialog.h>
 #include <eikstart.h>
 #include <eikenv.h>
@@ -39,6 +40,21 @@ static void LogPath(const char* aTag, const TDesC& aPath, TInt aA = 0, TInt aB =
 }
 
 extern "C" void ngba_trace(const char* s) { WriteLog(TPtrC8((const TUint8*)s)); }
+
+// Uji dynarec: terjemahkan instruksi Thumb ke memori kode, jalankan, bandingkan hasilnya.
+static void JitSyncCache(void* a, void* b) { User::IMB_Range(a, b); }
+extern "C" int ngba_jit_probe(void) {
+    RChunk chunk;
+    if (chunk.CreateLocalCode(4096, 4096) != KErrNone) return 0;
+    unsigned int bad = 0;
+    int t = jit_selftest((unsigned int*)chunk.Base(), JitSyncCache, &bad);
+    chunk.Close();
+    TBuf8<64> m;
+    if (t) m.Format(_L8("Dynarec: tes GAGAL no %d op %04x"), t, bad);
+    else m.Copy(_L8("Dynarec: tes penerjemah LULUS (4000)"));
+    WriteLog(m);
+    return t == 0;
+}
 
 // ---------------- log startup (diagnosa) ----------------
 // Menulis ke C:\Data\NGBA\boot.txt. Tidak butuh cleanup stack, aman dipanggil dari E32Main.
