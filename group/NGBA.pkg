@@ -1,0 +1,14 @@
+; NGBA - paket untuk S60 3rd Edition FP1/FP2 (tanpa Qt). Perlu Open C (libc) terpasang di ponsel.
+&EN
+#{"NGBA"},(0xE7B3A1C5),1,0,0
+%{"NRetro"}
+:"NRetro"
+[0x101F7961], 0, 0, 0, {"S60ProductID"}
+[0x102032BE], 0, 0, 0, {"S60ProductID"}
+[0x102752AE], 0, 0, 0, {"S60ProductID"}
+
+"\epoc32\release\gcce\urel\NGBA.exe"-"!:\sys\bin\NGBA.exe"
+"\epoc32\data\z\resource\apps\NGBA.rsc"-"!:\resource\apps\NGBA.rsc"
+"\epoc32\data\z\resource\apps\NGBA_loc.rsc"-"!:\resource\apps\NGBA_loc.rsc"
+"..\data\NGBA.mif"-"!:\resource\apps\NGBA.mif"
+"\epoc32\data\z\private\10003a3f\apps\NGBA_reg.rsc"-"!:\private\10003a3f\import\apps\NGBA_reg.rsc"
