@@ -1,0 +1,78 @@
+name: Extract NGBA native archive
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/extract-native.yml
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract archive into repository root
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import os
+
+          archive = Path("NGBA-native.zip")
+          if not archive.is_file():
+              raise SystemExit("NGBA-native.zip tidak ditemukan di root repository")
+
+          with ZipFile(archive) as z:
+              names = [n for n in z.namelist() if n and not n.endswith("/")]
+              if not names:
+                  raise SystemExit("Arsip kosong")
+
+              # Jika seluruh isi berada di satu folder induk, hilangkan folder itu.
+              parts = [Path(n) for n in names]
+              roots = {p.parts[0] for p in parts if len(p.parts) > 1}
+              strip_root = None
+              if len(roots) == 1 and all(len(p.parts) > 1 for p in parts):
+                  root = next(iter(roots))
+                  if all(p.parts[0] == root for p in parts):
+                      strip_root = root
+
+              for info in z.infolist():
+                  if info.is_dir():
+                      continue
+                  p = Path(info.filename)
+                  if p.is_absolute() or ".." in p.parts:
+                      raise SystemExit(f"Path tidak aman di ZIP: {info.filename}")
+                  if strip_root and p.parts[0] == strip_root:
+                      p = Path(*p.parts[1:])
+                  if not p.parts:
+                      continue
+                  dest = Path.cwd() / p
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  with z.open(info) as src, open(dest, "wb") as dst:
+                      dst.write(src.read())
+          PY
+
+      - name: Commit extracted files
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Tidak ada perubahan hasil ekstraksi."
+            exit 0
+          fi
+          git commit -m "Extract NGBA native source archive"
+          git push origin HEAD:main
+
+# Trigger extraction workflow

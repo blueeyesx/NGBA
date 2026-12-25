@@ -1,0 +1,91 @@
+// NGBA - Symbian S60 3rd Edition FP1/FP2, native (tanpa Qt)
+TARGET          NGBA.exe
+TARGETTYPE      exe
+UID             0x100039CE 0xE7B3A1C5
+SECUREID        0xE7B3A1C5
+EPOCHEAPSIZE    0x200000 0x6000000
+EPOCSTACKSIZE   0x14000
+CAPABILITY      NONE
+LANG            SC
+
+MACRO           M_CORE_GBA
+MACRO           COLOR_16_BIT
+MACRO           COLOR_5_6_5
+MACRO           DISABLE_THREADING
+MACRO           MINIMAL_CORE=2
+MACRO           USE_VFS_FILE
+MACRO           HAVE_STRDUP
+
+ALWAYS_BUILD_AS_ARM
+OPTION GCCE     -O3 -fomit-frame-pointer -fno-strict-aliasing
+OPTION GCCE     -march=armv6 -mtune=arm1136jf-s
+OPTION GCCE     -std=gnu99
+
+USERINCLUDE     ..\src
+USERINCLUDE     ..\mgba\include
+USERINCLUDE     ..\mgba\src
+SYSTEMINCLUDE   \epoc32\include
+SYSTEMINCLUDE   \epoc32\include\libc
+SYSTEMINCLUDE   ..\mgba\include
+SYSTEMINCLUDE   ..\mgba\src
+SYSTEMINCLUDE   ..\src\compat
+
+SOURCEPATH      ..\src
+SOURCE          ngba_app.cpp ui_engine.cpp canvas.cpp emu.cpp filters.cpp audio_symbian.cpp audio_stub.cpp ngba_glue.c ngba_compat.c jit_thumb.c
+
+SOURCEPATH      ..\mgba\src\arm
+SOURCE          arm.c decoder-arm.c decoder-thumb.c decoder.c isa-arm.c isa-thumb.c
+
+SOURCEPATH      ..\mgba\src\core
+SOURCE          bitmap-cache.c cache-set.c cheats.c config.c core.c directories.c input.c interface.c library.c log.c map-cache.c serialize.c sync.c tile-cache.c timing.c version.c
+
+SOURCEPATH      ..\mgba\src\gb
+SOURCE          audio.c
+
+SOURCEPATH      ..\mgba\src\gba
+SOURCE          gba-audio.c bios.c gba-cheats.c gba-core.c dma.c gba.c hle-bios.c gba-input.c io.c gba-memory.c overrides.c savedata.c gba-serialize.c sharkport.c sio.c timer.c video.c
+
+SOURCEPATH      ..\mgba\src\gba\cart
+SOURCE          ereader.c gpio.c matrix.c vfame.c
+
+SOURCEPATH      ..\mgba\src\gba\cheats
+SOURCE          codebreaker.c gameshark.c parv3.c
+
+SOURCEPATH      ..\mgba\src\gba\renderers
+SOURCE          gba-cache-set.c common.c software-bg.c software-mode0.c software-obj.c video-software.c
+
+SOURCEPATH      ..\mgba\src\gba\sio
+SOURCE          gbp.c joybus.c
+
+SOURCEPATH      ..\mgba\src\third-party\blip_buf
+SOURCE          blip_buf.c
+
+SOURCEPATH      ..\mgba\src\third-party\inih
+SOURCE          ini.c
+
+SOURCEPATH      ..\mgba\src\util
+SOURCE          circle-buffer.c configuration.c convolve.c crc32.c export.c formatting.c gbk-table.c hash.c memory.c patch-fast.c patch-ips.c patch-ups.c patch.c ring-fifo.c string.c table.c text-codec.c vfs.c
+
+SOURCEPATH      ..\mgba\src\util\vfs
+SOURCE          vfs-dirent.c vfs-fifo.c vfs-file.c vfs-mem.c
+
+SOURCEPATH      ..\data
+
+START RESOURCE  ..\data\NGBA.rss
+HEADER
+TARGETPATH      \resource\apps
+END
+
+START RESOURCE  ..\data\NGBA_loc.rss
+HEADER
+TARGETPATH      \resource\apps
+LANG            SC
+END
+
+START RESOURCE  ..\data\NGBA_reg.rss
+TARGETPATH      \private\10003a3f\apps
+END
+
+LIBRARY         euser.lib apparc.lib cone.lib eikcore.lib eikcoctl.lib avkon.lib
+LIBRARY         bitgdi.lib gdi.lib fbscli.lib efsrv.lib imageconversion.lib mediaclientaudiostream.lib
+LIBRARY         estlib.lib libc.lib libm.lib

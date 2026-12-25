@@ -1,0 +1,38 @@
+name: Extract NGBA archive
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    if: "!contains(github.event.head_commit.message, '[skip archive extraction]')"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Extract archive into repository root
+        run: |
+          set -euo pipefail
+          ARCHIVE="NGBA-main (3).zip"
+          test -f "$ARCHIVE"
+          mkdir -p /tmp/ngba-unpack
+          unzip -q "$ARCHIVE" -d /tmp/ngba-unpack
+          if [ -d /tmp/ngba-unpack/NGBA-main ]; then
+            cp -a /tmp/ngba-unpack/NGBA-main/. .
+          else
+            cp -a /tmp/ngba-unpack/. .
+          fi
+          rm -f "$ARCHIVE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Extract NGBA archive [skip archive extraction]"
+            git push
+          fi

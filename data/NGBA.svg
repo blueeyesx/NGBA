@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" baseProfile="tiny" width="88" height="88" viewBox="0 0 88 88">
+<defs>
+<linearGradient id="b" x1="0" y1="14" x2="0" y2="76" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#8f7bff"/><stop offset="1" stop-color="#3a249c"/></linearGradient>
+<linearGradient id="s" x1="24" y1="24" x2="64" y2="58" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#7ff0ff"/><stop offset="1" stop-color="#1173c9"/></linearGradient>
+</defs>
+<path fill="url(#b)" stroke="#1d1155" stroke-width="3" d="M16 16H72Q85 16 85 31V55Q85 74 68 74Q60 74 55 68H33Q28 74 20 74Q3 74 3 55V31Q3 16 16 16Z"/>
+<rect x="23" y="23" width="42" height="33" rx="4" fill="#171233"/>
+<rect x="26" y="26" width="36" height="27" rx="2" fill="url(#s)"/>
+<path fill="#ffffff" d="M39 31L53 39.5L39 48Z"/>
+<path fill="#171233" d="M10 37H14V33H19V37H23V42H19V46H14V42H10Z"/>
+<circle cx="78" cy="35" r="5" fill="#ff5c7a"/>
+<circle cx="71" cy="47" r="5" fill="#ffc94a"/>
+<rect x="36" y="61" width="7" height="3" rx="1.5" fill="#cfc6ff"/>
+<rect x="46" y="61" width="7" height="3" rx="1.5" fill="#cfc6ff"/>
+</svg>
