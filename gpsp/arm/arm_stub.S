@@ -104,7 +104,7 @@ _##symbol:
   ldr reg_x5, [reg_base, #REG_R14]                                           ;\
 
 #define load_registers_thumb()                                               ;\
-  ldm reg_base, {reg_x0, reg_x1, reg_x2, reg_x3, reg_x4, reg_x5}
+  ldmia reg_base, {reg_x0, reg_x1, reg_x2, reg_x3, reg_x4, reg_x5}
 
 
 @ Will store the register set from cached registers back to memory.
@@ -118,10 +118,10 @@ _##symbol:
   str reg_x5, [reg_base, #REG_R14]                                           ;\
 
 #define store_registers_thumb()                                              ;\
-  stm reg_base, {reg_x0, reg_x1, reg_x2, reg_x3, reg_x4, reg_x5}
+  stmia reg_base, {reg_x0, reg_x1, reg_x2, reg_x3, reg_x4, reg_x5}
 
 #define store_registers_cond()                                               ;\
-  stmne reg_base, {reg_x0, reg_x1, reg_x2, reg_x3, reg_x4, reg_x5}           ;\
+  stmneia reg_base, {reg_x0, reg_x1, reg_x2, reg_x3, reg_x4, reg_x5}           ;\
   bne 80f                                                                    ;\
   str reg_x0, [reg_base, #REG_R0]                                            ;\
   str reg_x1, [reg_base, #REG_R1]                                            ;\
@@ -523,7 +523,7 @@ defsymbl(arm_execute_block_user)
   add pc, lr, #12                                                            ;\
 
 #define load_registers_cond()                                                ;\
-  ldmne reg_base, {reg_x0, reg_x1, reg_x2, reg_x3, reg_x4, reg_x5}           ;\
+  ldmneia reg_base, {reg_x0, reg_x1, reg_x2, reg_x3, reg_x4, reg_x5}           ;\
   bne 81f                                                                    ;\
   load_registers_arm()                                                       ;\
   81:
