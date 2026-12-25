@@ -1,6 +1,6 @@
 #ifndef NGBA_EMU_H
 #define NGBA_EMU_H
-// Pembungkus core mGBA tanpa Qt (setara kelas Core versi Qt).
+// Pembungkus core gpSP tanpa Qt (setara kelas Core versi Qt).
 enum { PAD_B = 0, PAD_Y, PAD_SELECT, PAD_START, PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_A, PAD_X, PAD_L, PAD_R };
 
 class Emu {

@@ -155,19 +155,17 @@ void cvBlit(Canvas& c, const unsigned short* src, int ss, int sw, int sh, int dx
         } else {
             int fy = ((j * 2 + 1) * sh * 128) / dh - 128; if (fy < 0) fy = 0; int y0 = fy >> 8, wy = fy & 255; if (y0 >= sh - 1) { y0 = sh - 1; wy = 0; }
             const unsigned short* s0 = src + y0 * ss; const unsigned short* s1 = src + (y0 + 1 < sh ? y0 + 1 : y0) * ss;
-            for (int i = 0; i < dw; ++i) {
-                int x = dx + i; if (x < 0 || x >= c.w) continue;
-                int xi = xm[i], xj = xi + 1 < sw ? xi + 1 : xi, wx = xf[i];
+            const unsigned vy = (unsigned)wy >> 3;       // bobot 5 bit
+            for (int i = i0; i < i1; ++i) {
+                int xi = xm[i], xj = xi + 1 < sw ? xi + 1 : xi; unsigned vx = (unsigned)xf[i] >> 3;
                 unsigned a = s0[xi], b = s0[xj], e = s1[xi], f = s1[xj];
-                int r = 0, g = 0, bl = 0;
-                for (int k = 0; k < 3; ++k) {
-                    int sh_ = k == 0 ? 11 : (k == 1 ? 5 : 0), m = k == 1 ? 63 : 31;
-                    int va = (a >> sh_) & m, vb = (b >> sh_) & m, ve = (e >> sh_) & m, vf = (f >> sh_) & m;
-                    int top = va * (256 - wx) + vb * wx, bot = ve * (256 - wx) + vf * wx;
-                    int v = (top * (256 - wy) + bot * wy) >> 16;
-                    if (k == 0) r = v; else if (k == 1) g = v; else bl = v;
-                }
-                d[x] = (unsigned short)((r << 11) | (g << 5) | bl);
+                if (a == b && a == e && a == f) { d[dx + i] = (unsigned short)a; continue; }   // area rata
+                a = (a | (a << 16)) & 0x07E0F81Fu; b = (b | (b << 16)) & 0x07E0F81Fu;
+                e = (e | (e << 16)) & 0x07E0F81Fu; f = (f | (f << 16)) & 0x07E0F81Fu;
+                unsigned top = ((a * (32 - vx) + b * vx) >> 5) & 0x07E0F81Fu;
+                unsigned bot = ((e * (32 - vx) + f * vx) >> 5) & 0x07E0F81Fu;
+                unsigned m = ((top * (32 - vy) + bot * vy) >> 5) & 0x07E0F81Fu;
+                d[dx + i] = (unsigned short)(m | (m >> 16));
             }
         }
     }

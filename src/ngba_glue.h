@@ -1,4 +1,4 @@
-/* NGBA - lapisan penghubung ke core mGBA (C murni, tanpa Qt).
+/* NGBA - lapisan penghubung ke core gpSP (C murni, tanpa Qt).
  * Satu instance saja. Semua dipanggil dari thread utama (Symbian active scheduler). */
 #ifndef NGBA_GLUE_H
 #define NGBA_GLUE_H

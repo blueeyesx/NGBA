@@ -218,6 +218,13 @@ static void ringPush(int l, int r) {
 static void pullSound(void) {
 	unsigned step = (unsigned) (((u64) sound_frequency << 16) / (unsigned) g_rate);
 	unsigned n, i;
+	{   /* jaga isi ring sekitar 80 ms: geser laju paling banyak 1% (tidak terdengar sebagai perubahan nada) */
+		int target = g_rate / 12;
+		int diff = g_rCount - target;
+		if (diff > target) diff = target;
+		if (diff < -target) diff = -target;
+		step = (unsigned) ((int) step + (int) (step / 100) * diff / target);
+	}
 	while ((n = sound_read_samples(g_tmp, TMP_FRAMES)) > 0) {
 		if (g_audioOn) for (i = 0; i < n; ++i) {
 			int l = g_tmp[i * 2], r = g_tmp[i * 2 + 1];

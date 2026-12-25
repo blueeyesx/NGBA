@@ -93,12 +93,29 @@ bool Emu::LoadState(int slot) {
     return m_running && ngba_load_state(p) != 0;
 }
 int Emu::PullAudio(short* out, int frames) {
-    if (!m_running || !m_audioOn) { for (int i = 0; i < frames * 2; ++i) out[i] = 0; return 0; }
-    int avail = ngba_audio_avail();
-    if (avail > frames * 4) { short skip[512]; int drop = avail - frames * 2; while (drop > 0) { int n = drop > 256 ? 256 : drop; ngba_audio_read(skip, n); drop -= n; } avail = ngba_audio_avail(); }
-    if (avail < frames) { for (int i = 0; i < frames * 2; ++i) out[i] = 0; return 0; }
-    ngba_audio_read(out, frames);
-    if (m_volume != 100) { const int v = m_volume * 256 / 100;
-        for (int i = 0; i < frames * 2; ++i) { int s = (out[i] * v) >> 8; out[i] = (short)(s > 32767 ? 32767 : (s < -32768 ? -32768 : s)); } }
-    return frames;
+    static bool primed = false;                          // sudah punya cadangan cukup?
+    static short lastL = 0, lastR = 0;                   // sampel terakhir yang dikirim
+    int got = 0;
+    if (m_running && m_audioOn) {
+        int avail = ngba_audio_avail();
+        if (avail > frames * 6) {                        // latensi terlalu besar: buang yang lama
+            short skip[512]; int drop = avail - frames * 3;
+            while (drop > 0) { int n = drop > 256 ? 256 : drop; ngba_audio_read(skip, n); drop -= n; }
+            avail = ngba_audio_avail();
+        }
+        if (!primed && avail >= frames * 2) primed = true;
+        if (primed) {
+            got = avail < frames ? avail : frames;
+            if (got > 0) ngba_audio_read(out, got);
+            if (m_volume != 100) { const int v = m_volume * 256 / 100;
+                for (int i = 0; i < got * 2; ++i) { int s = (out[i] * v) >> 8; out[i] = (short)(s > 32767 ? 32767 : (s < -32768 ? -32768 : s)); } }
+            if (got > 0) { lastL = out[got * 2 - 2]; lastR = out[got * 2 - 1]; }
+            if (got < frames) primed = false;            // habis: kumpulkan cadangan lagi
+        }
+    }
+    for (int i = got; i < frames; ++i) {                 // redam pelan ke nol supaya tidak "klik"
+        lastL = (short)(lastL * 15 / 16); lastR = (short)(lastR * 15 / 16);
+        out[i * 2] = lastL; out[i * 2 + 1] = lastR;
+    }
+    return got;
 }
