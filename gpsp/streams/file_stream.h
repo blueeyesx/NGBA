@@ -4,7 +4,9 @@
 #include <stdio.h>
 #include <stdint.h>
 typedef FILE RFILE;
+#undef RETRO_VFS_FILE_ACCESS_READ
 #define RETRO_VFS_FILE_ACCESS_READ 1
+#undef RETRO_VFS_FILE_ACCESS_HINT_NONE
 #define RETRO_VFS_FILE_ACCESS_HINT_NONE 0
 #define filestream_open(path, mode, hint) fopen((path), "rb")
 #define filestream_close(f) fclose(f)
