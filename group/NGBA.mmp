@@ -1,0 +1,55 @@
+// NGBA - Symbian S60 3rd Edition FP1/FP2, native (tanpa Qt)
+TARGET          NGBA.exe
+TARGETTYPE      exe
+UID             0x100039CE 0xE7B3A1C5
+SECUREID        0xE7B3A1C5
+EPOCHEAPSIZE    0x200000 0x6000000
+EPOCSTACKSIZE   0x14000
+CAPABILITY      NONE
+LANG            SC
+
+MACRO           ARM_ARCH
+MACRO           HAVE_DYNAREC
+MACRO           MMAP_JIT_CACHE
+MACRO           SMALL_TRANSLATION_CACHE
+MACRO           ROM_BUFFER_SIZE=16
+
+ALWAYS_BUILD_AS_ARM
+OPTION GCCE     -O3 -fomit-frame-pointer -fno-strict-aliasing
+OPTION GCCE     -march=armv6 -mtune=arm1136jf-s
+OPTION GCCE     -std=gnu99
+
+USERINCLUDE     ..\src
+USERINCLUDE     ..\gpsp
+SYSTEMINCLUDE   \epoc32\include
+SYSTEMINCLUDE   \epoc32\include\libc
+SYSTEMINCLUDE   ..\gpsp
+SYSTEMINCLUDE   ..\src\compat
+
+SOURCEPATH      ..\src
+SOURCE          ngba_app.cpp ui_engine.cpp canvas.cpp emu.cpp filters.cpp audio_symbian.cpp audio_stub.cpp ngba_glue.c ngba_compat.c
+
+SOURCEPATH      ..\gpsp
+SOURCE          main.c gba_memory.c video.c sound.c savestate.c cheats.c serial.c gbp.c rfu.c serial_proto.c link_bus.c link_sio.c
+SOURCE          cpu.cpp cpu_threaded.c arm_stub_asm.c bios_data.c ngba_stubs.c
+
+SOURCEPATH      ..\data
+
+START RESOURCE  ..\data\NGBA.rss
+HEADER
+TARGETPATH      \resource\apps
+END
+
+START RESOURCE  ..\data\NGBA_loc.rss
+HEADER
+TARGETPATH      \resource\apps
+LANG            SC
+END
+
+START RESOURCE  ..\data\NGBA_reg.rss
+TARGETPATH      \private\10003a3f\apps
+END
+
+LIBRARY         euser.lib apparc.lib cone.lib eikcore.lib eikcoctl.lib avkon.lib
+LIBRARY         bitgdi.lib gdi.lib fbscli.lib efsrv.lib imageconversion.lib mediaclientaudiostream.lib
+LIBRARY         estlib.lib libc.lib libm.lib
