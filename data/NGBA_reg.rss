@@ -1,9 +1,0 @@
-#include <appinfo.rh>
-UID2 KUidAppRegistrationResourceFile
-UID3 0xE7B3A1C5
-
-RESOURCE APP_REGISTRATION_INFO
-    {
-    app_file = "NGBA";
-    localisable_resource_file = "\\resource\\apps\\NGBA_loc";
-    }
