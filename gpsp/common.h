@@ -122,7 +122,10 @@
 #ifdef MSB_FIRST
   #define netorder32(value) (value)
 #else
-  #define netorder32(value) __builtin_bswap32(value)
+  /* NGBA: GCCE lama tidak punya __builtin_bswap32 */
+  #define netorder32(value)                                                   \
+    ((((u32)(value)) >> 24) | ((((u32)(value)) >> 8) & 0xFF00u) |             \
+     ((((u32)(value)) << 8) & 0xFF0000u) | (((u32)(value)) << 24))
 #endif
 
 typedef u32 fixed16_16;
