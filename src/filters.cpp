@@ -148,6 +148,8 @@ static void runScale3x(const unsigned short* src, int ss, int sw, int sh, unsign
     }
 }
 
+static void runFsr1(const unsigned short* src,int ss,int sw,int sh,unsigned short* dst,int ds,int ow,int oh);
+
 void fltRun(int eff, const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds, int ow, int oh) {
     switch (eff) {
     case FLT_SCANLINES:  runScan(false, src, ss, sw, sh, dst, ds, ow, oh); break;
