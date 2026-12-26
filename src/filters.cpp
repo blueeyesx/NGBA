@@ -3,7 +3,7 @@
 #include <string.h>
 
 static const char* NAMES[FLT_COUNT] = { "Nearest-neighbor", "Bilinear (halus, lambat)", "Scanlines", "Scanlines Vivid", "Vivid",
-                                         "GBA Color", "Grayscale", "Scale2x", "Scale3x" };
+                                         "GBA Color", "Grayscale", "Scale2x", "Scale3x", "SharpSmooth Lite" };
 const char* fltName(int f) { return (f >= 0 && f < FLT_COUNT) ? NAMES[f] : "?"; }
 
 int fltPlan(int f, int sw, int sh, int tw, int th, int* ow, int* oh) {
@@ -13,6 +13,7 @@ int fltPlan(int f, int sw, int sh, int tw, int th, int* ow, int* oh) {
         *ow = tw; *oh = th; return f;
     case FLT_SCALE2X: *ow = sw * 2; *oh = sh * 2; return f;
     case FLT_SCALE3X: *ow = sw * 3; *oh = sh * 3; return f;
+    case FLT_SHARPSMOOTH: *ow = tw; *oh = th; return f;
     case FLT_VIVID: case FLT_GBACOLOR: case FLT_GRAY: return f;
     default: return (f == FLT_BILINEAR) ? FLT_BILINEAR : FLT_NONE;   // NEAREST = diperbesar Qt dengan penghalusan
     }
@@ -102,6 +103,60 @@ static void runScan(bool vivid, const unsigned short* src, int ss, int sw, int s
 
 static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
+// SharpSmooth Lite: interpolasi RGB565 adaptif langsung ke ukuran layar.
+// Area warna rata/bergradasi dihaluskan; batas kontras tinggi memakai sampel terdekat.
+static inline int close565(unsigned short a, unsigned short b) {
+    int dr = (int)((a >> 11) & 31) - (int)((b >> 11) & 31);
+    int dg = (int)((a >> 5) & 63) - (int)((b >> 5) & 63);
+    int db = (int)(a & 31) - (int)(b & 31);
+    if (dr < 0) dr = -dr; if (dg < 0) dg = -dg; if (db < 0) db = -db;
+    return dr <= 4 && dg <= 8 && db <= 4;
+}
+
+static inline unsigned short blend4_565(unsigned short a, unsigned short b,
+                                         unsigned short c, unsigned short d,
+                                         unsigned wx, unsigned wy) {
+    unsigned ix = 256 - wx, iy = 256 - wy;
+    unsigned r = (((a >> 11) & 31) * ix * iy + ((b >> 11) & 31) * wx * iy +
+                  ((c >> 11) & 31) * ix * wy + ((d >> 11) & 31) * wx * wy + 32768) >> 16;
+    unsigned g = (((a >> 5) & 63) * ix * iy + ((b >> 5) & 63) * wx * iy +
+                  ((c >> 5) & 63) * ix * wy + ((d >> 5) & 63) * wx * wy + 32768) >> 16;
+    unsigned bl = ((a & 31) * ix * iy + (b & 31) * wx * iy +
+                   (c & 31) * ix * wy + (d & 31) * wx * wy + 32768) >> 16;
+    return (unsigned short)((r << 11) | (g << 5) | bl);
+}
+
+static void runSharpSmooth(const unsigned short* src, int ss, int sw, int sh,
+                           unsigned short* dst, int ds, int ow, int oh) {
+    if (sw <= 0 || sh <= 0 || ow <= 0 || oh <= 0) return;
+    const unsigned stepX = ((unsigned)sw << 16) / (unsigned)ow;
+    const unsigned stepY = ((unsigned)sh << 16) / (unsigned)oh;
+    const int startX = (int)(stepX >> 1) - 32768;
+    const int startY = (int)(stepY >> 1) - 32768;
+    unsigned yPos = (unsigned)(startY < 0 ? 0 : startY);
+    for (int y = 0; y < oh; ++y, yPos += stepY) {
+        int fy = (int)(yPos >> 8), y0 = fy >> 8;
+        unsigned wy = (unsigned)fy & 255;
+        if (y0 >= sh - 1) { y0 = sh - 1; wy = 0; }
+        int y1 = y0 + (y0 < sh - 1 ? 1 : 0);
+        const unsigned short* s0 = src + y0 * ss;
+        const unsigned short* s1 = src + y1 * ss;
+        unsigned short* out = dst + y * ds;
+        unsigned xPos = (unsigned)(startX < 0 ? 0 : startX);
+        for (int x = 0; x < ow; ++x, xPos += stepX) {
+            int fx = (int)(xPos >> 8), x0 = fx >> 8;
+            unsigned wx = (unsigned)fx & 255;
+            if (x0 >= sw - 1) { x0 = sw - 1; wx = 0; }
+            int x1 = x0 + (x0 < sw - 1 ? 1 : 0);
+            unsigned short a = s0[x0], b = s0[x1], c = s1[x0], d = s1[x1];
+            unsigned short near = (wy >= 128 ? (wx >= 128 ? d : c) : (wx >= 128 ? b : a));
+            if (close565(a, near) && close565(b, near) && close565(c, near) && close565(d, near))
+                out[x] = blend4_565(a, b, c, d, wx, wy);
+            else out[x] = near;
+        }
+    }
+}
+
 static void runScale2x(const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds) {
     for (int y = 0; y < sh; ++y) {
         const unsigned short* up = src + clampi(y - 1, 0, sh - 1) * ss;
@@ -156,6 +211,7 @@ void fltRun(int eff, const unsigned short* src, int ss, int sw, int sh, unsigned
     case FLT_GRAY:       runLut(2, src, ss, sw, sh, dst, ds); break;
     case FLT_SCALE2X:    runScale2x(src, ss, sw, sh, dst, ds); break;
     case FLT_SCALE3X:    runScale3x(src, ss, sw, sh, dst, ds); break;
+    case FLT_SHARPSMOOTH: runSharpSmooth(src, ss, sw, sh, dst, ds, ow, oh); break;
     default: break;
     }
 }
