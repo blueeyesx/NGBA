@@ -3,7 +3,7 @@
 #include <string.h>
 
 static const char* NAMES[FLT_COUNT] = { "Nearest-neighbor", "Bilinear (halus, lambat)", "Scanlines", "Scanlines Vivid", "Vivid",
-                                         "GBA Color", "Grayscale", "Scale2x", "Scale3x" };
+                                         "GBA Color", "Grayscale", "Scale2x (Cepat)", "Scale3x (Cepat)", "Scale2x", "Scale3x" };
 const char* fltName(int f) { return (f >= 0 && f < FLT_COUNT) ? NAMES[f] : "?"; }
 
 int fltPlan(int f, int sw, int sh, int tw, int th, int* ow, int* oh) {
@@ -13,12 +13,14 @@ int fltPlan(int f, int sw, int sh, int tw, int th, int* ow, int* oh) {
         *ow = tw; *oh = th; return f;
     case FLT_SCALE2X: case FLT_SCALE3X:
         *ow = tw; *oh = th; return f;
+    case FLT_SCALE2X_HQ: case FLT_SCALE3X_HQ:
+        *ow = tw; *oh = th; return f;
     case FLT_VIVID: case FLT_GBACOLOR: case FLT_GRAY: return f;
     default: return (f == FLT_BILINEAR) ? FLT_BILINEAR : FLT_NONE;   // NEAREST = diperbesar Qt dengan penghalusan
     }
 }
 
-bool fltSmooth(int eff) { (void)eff; return false; }   // semua filter kini keluar seukuran target
+bool fltSmooth(int eff) { (void)eff; return false; }   // semua filter keluar seukuran target
 
 // ---- tabel warna 64K (dibuat sekali saat pertama dipakai) ----
 static unsigned short* g_lut[3] = { 0, 0, 0 };   // 0 vivid, 1 gba color, 2 gray
@@ -148,7 +150,102 @@ static void runScaleN(int n, const unsigned short* src, int ss, int sw, int sh, 
     }
 }
 
+// Versi kualitas. Hasilnya sama persis dengan "perbesar 2x/3x penuh lalu perkecil dengan bilinear", tetapi:
+//  - baris 2x/3x dibuat satu per satu di buffer kecil (muat di cache CPU), tanpa gambar 480x320 / 720x480;
+//  - baris layar yang sumbernya tidak berubah sejak frame lalu tidak dihitung ulang.
+// satu baris sumber -> n baris gambar virtual sekaligus (tes tepi cukup sekali per piksel)
+static void virtualRows(int n, const unsigned short* src, int ss, int sw, int sh, int y,
+                        unsigned short* d0, unsigned short* d1, unsigned short* d2) {
+    const unsigned short* up = src + clampi(y - 1, 0, sh - 1) * ss;
+    const unsigned short* mid = src + y * ss;
+    const unsigned short* dn = src + clampi(y + 1, 0, sh - 1) * ss;
+    unsigned D = mid[0], E = mid[0];
+    for (int x = 0; x < sw; ++x) {
+        const unsigned F = x < sw - 1 ? mid[x + 1] : E;
+        const unsigned B = up[x], H = dn[x];
+        const bool edge = B != H && D != F;
+        if (n == 2) {
+            unsigned a = E, b = E, c = E, e = E;
+            if (edge) { if (D == B) a = D; if (B == F) b = F; if (D == H) c = D; if (H == F) e = F; }
+            d0[0] = a; d0[1] = b; d1[0] = c; d1[1] = e; d0 += 2; d1 += 2;
+        } else {
+            d0[0] = E; d0[1] = E; d0[2] = E; d1[0] = E; d1[1] = E; d1[2] = E; d2[0] = E; d2[1] = E; d2[2] = E;
+            if (edge) {
+                const int xl = x > 0 ? x - 1 : 0, xr = x < sw - 1 ? x + 1 : x;
+                const unsigned A = up[xl], C = up[xr], G = dn[xl], I = dn[xr];
+                if (D == B) d0[0] = D;
+                if ((D == B && E != C) || (B == F && E != A)) d0[1] = B;
+                if (B == F) d0[2] = F;
+                if ((D == B && E != G) || (D == H && E != A)) d1[0] = D;
+                if ((B == F && E != I) || (H == F && E != C)) d1[2] = F;
+                if (D == H) d2[0] = D;
+                if ((D == H && E != I) || (H == F && E != G)) d2[1] = H;
+                if (H == F) d2[2] = F;
+            }
+            d0 += 3; d1 += 3; d2 += 3;
+        }
+        D = E; E = F;
+    }
+}
+
+// posisi bilinear pada sumbu gambar virtual: indeks awal dan bobot 5 bit
+static inline void tap(int i, int vlen, int out, int& v0, int& w) {
+    int f = ((i * 2 + 1) * vlen * 128) / out - 128; if (f < 0) f = 0;
+    v0 = f >> 8; w = (f & 255) >> 3; if (v0 >= vlen - 1) { v0 = vlen - 1; w = 0; }
+}
+
+static unsigned short g_prev[256 * 224];                     // sumber frame sebelumnya
+static const unsigned short* g_prevDst = 0;
+static int g_prevN = 0, g_prevW = 0, g_prevH = 0;
+
+static void runScaleHQ(int n, const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds, int ow, int oh) {
+    static unsigned short row[2][3][256 * 3];           // 2 baris sumber x 3 sub-baris (~9 KB)
+    static unsigned short xi[640]; static unsigned char xw[640];
+    unsigned char changed[224];
+    int rowY[2] = { -1, -1 };
+    if (ow > 640) ow = 640;
+    if (sw > 256) sw = 256;
+    if (sh > 224) sh = 224;
+    const bool reuse = dst == g_prevDst && n == g_prevN && ow == g_prevW && oh == g_prevH;
+    for (int y = 0; y < sh; ++y) {
+        changed[y] = !reuse || memcmp(g_prev + y * sw, src + y * ss, sw * 2) != 0;
+        if (changed[y]) memcpy(g_prev + y * sw, src + y * ss, sw * 2);
+    }
+    g_prevDst = dst; g_prevN = n; g_prevW = ow; g_prevH = oh;
+    const int vw = sw * n;
+    for (int x = 0; x < ow; ++x) { int v, w; tap(x, vw, ow, v, w); xi[x] = (unsigned short)v; xw[x] = (unsigned char)w; }
+    for (int y = 0; y < oh; ++y) {
+        int y0, wy; tap(y, sh * n, oh, y0, wy);
+        const int y1 = y0 + 1 < sh * n ? y0 + 1 : y0;
+        bool dirty = false;
+        for (int k = clampi(y0 / n - 1, 0, sh - 1); k <= clampi(y1 / n + 1, 0, sh - 1); ++k) dirty |= changed[k] != 0;
+        if (!dirty) continue;                                // baris ini masih benar dari frame lalu
+        const unsigned short *s0, *s1;
+        {
+            const int a = y0 / n, b = y1 / n;
+            if (rowY[a & 1] != a) { virtualRows(n, src, ss, sw, sh, a, row[a & 1][0], row[a & 1][1], row[a & 1][2]); rowY[a & 1] = a; }
+            if (rowY[b & 1] != b) { virtualRows(n, src, ss, sw, sh, b, row[b & 1][0], row[b & 1][1], row[b & 1][2]); rowY[b & 1] = b; }
+            s0 = row[a & 1][y0 % n]; s1 = row[b & 1][y1 % n];
+        }
+        unsigned short* d = dst + y * ds;
+        const unsigned vy = wy;
+        for (int x = 0; x < ow; ++x) {
+            const int i = xi[x], j = i + 1 < vw ? i + 1 : i;
+            unsigned a = s0[i], b = s0[j], e = s1[i], f = s1[j];
+            if (a == b && a == e && a == f) { d[x] = (unsigned short)a; continue; }
+            const unsigned vx = xw[x];
+            a = (a | (a << 16)) & 0x07E0F81Fu; b = (b | (b << 16)) & 0x07E0F81Fu;
+            e = (e | (e << 16)) & 0x07E0F81Fu; f = (f | (f << 16)) & 0x07E0F81Fu;
+            const unsigned top = ((a * (32 - vx) + b * vx) >> 5) & 0x07E0F81Fu;
+            const unsigned bot = ((e * (32 - vx) + f * vx) >> 5) & 0x07E0F81Fu;
+            const unsigned m = ((top * (32 - vy) + bot * vy) >> 5) & 0x07E0F81Fu;
+            d[x] = (unsigned short)(m | (m >> 16));
+        }
+    }
+}
+
 void fltRun(int eff, const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds, int ow, int oh) {
+    if (eff != FLT_SCALE2X_HQ && eff != FLT_SCALE3X_HQ) g_prevDst = 0;   // buffer dipakai filter lain
     switch (eff) {
     case FLT_SCANLINES:  runScan(false, src, ss, sw, sh, dst, ds, ow, oh); break;
     case FLT_SCANVIVID:  runScan(true,  src, ss, sw, sh, dst, ds, ow, oh); break;
@@ -157,6 +254,8 @@ void fltRun(int eff, const unsigned short* src, int ss, int sw, int sh, unsigned
     case FLT_GRAY:       runLut(2, src, ss, sw, sh, dst, ds); break;
     case FLT_SCALE2X:    runScaleN(2, src, ss, sw, sh, dst, ds, ow, oh); break;
     case FLT_SCALE3X:    runScaleN(3, src, ss, sw, sh, dst, ds, ow, oh); break;
+    case FLT_SCALE2X_HQ: runScaleHQ(2, src, ss, sw, sh, dst, ds, ow, oh); break;
+    case FLT_SCALE3X_HQ: runScaleHQ(3, src, ss, sw, sh, dst, ds, ow, oh); break;
     default: break;
     }
 }
