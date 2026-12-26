@@ -15,9 +15,13 @@ static short s_out[HOP * 2];
 static int s_outPos = HOP;
 static int s_ratio = 256;              /* kecepatan baca masukan, 8.8 */
 static int s_primed = 0;
+static int s_k = 0;                    /* posisi (di masukan) lanjutan alami dari potongan terakhir */
+/* diagnosa: dicatat ke ngba.log */
+static int d_steps = 0, d_splice = 0, d_empty = 0, d_ratio = 0;
+#include <stdio.h>
 
 void wsola_reset(void) {
-	s_n = 0; s_outPos = HOP; s_ratio = 256; s_primed = 0;
+	s_n = 0; s_outPos = HOP; s_ratio = 256; s_primed = 0; s_k = 0;
 	memset(s_tail, 0, sizeof(s_tail));
 }
 
@@ -64,18 +68,24 @@ static int step(int rate) {
 	if (!s_primed) {
 		if (s_n < target) return 0;
 		s_primed = 1;
+		s_k = 0;
 		memcpy(s_tail, s_in, sizeof(s_tail));
 	}
-	if (s_n < NEED) { s_primed = 0; return 0; }
+	if (s_n < NEED) { s_primed = 0; ++d_empty; return 0; }
 
 	/* cadangan menipis = baca lebih lambat (suara diregangkan); menumpuk = lebih cepat */
 	want = s_n * 256 / target;
-	if (want > 236 && want < 276) want = 256;
+	if (want > 205 && want < 320) want = 256;     /* naik-turun biasa: biarkan apa adanya */
 	if (want < 96) want = 96;               /* diregangkan sampai di bawah 50% (30 FPS) */
-	if (want > 320) want = 320;
+	if (want > 336) want = 336;
 	s_ratio += (want - s_ratio) / 4;
+	if (want == 256 && s_ratio > 248 && s_ratio < 264) s_ratio = 256;
 
-	k = bestOffset();
+	/* Selama lanjutan alami masih dalam jangkauan, pakai itu: suaranya sama persis dengan asli.
+	 * Sambungan baru hanya dicari bila posisinya sudah keluar jangkauan. */
+	if (s_k >= 0 && s_k < SEEK) k = s_k;
+	else { k = bestOffset(); ++d_splice; }
+	++d_steps; d_ratio += s_ratio;
 	p = s_in + k * 2;
 	for (i = 0; i < OVL * 2; ++i) {
 		int w = i >> 1;                     /* 0..255 */
@@ -88,8 +98,15 @@ static int step(int rate) {
 	if (adv > s_n) adv = s_n;
 	memmove(s_in, s_in + adv * 2, (size_t) (s_n - adv) * 4);
 	s_n -= adv;
+	s_k = k + HOP - adv;
 	s_outPos = 0;
 	return 1;
+}
+
+void wsola_stats(char* out, int rate) {
+	sprintf(out, "WSOLA %d Hz: kecepatan %d%%, sambungan %d/%d, kosong %d, isi %d", rate,
+	        d_steps ? d_ratio * 100 / (d_steps * 256) : 0, d_splice, d_steps, d_empty, s_n);
+	d_steps = d_splice = d_empty = d_ratio = 0;
 }
 
 int wsola_process(short* out, int frames, int rate) {

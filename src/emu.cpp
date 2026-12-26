@@ -110,6 +110,9 @@ int Emu::PullAudio(short* out, int frames) {
     int got = 0;
     if (m_running && m_audioOn && m_wsola) {
         got = wsola_process(out, frames, m_rate);
+        {   static int fed = 0; fed += frames;            // catat tiap +-5 detik
+            if (fed >= m_rate * 5) { char m[128]; fed = 0; wsola_stats(m, m_rate); ngba_trace(m); }
+        }
         ApplyVolume(out, got);
         if (got > 0) { lastL = out[got * 2 - 2]; lastR = out[got * 2 - 1]; }
     } else if (m_running && m_audioOn) {
