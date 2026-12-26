@@ -2035,7 +2035,6 @@ static void load_game_config_over(const char *gamecode)
      if (strcmp(gbaover[i].gamepak_code, gamecode) != 0)
         continue;
 
-     printf("gamepak code match for : %s\n", gbaover[i].gamepak_code);
      is_known_game = true;
 
      if (gbaover[i].idle_loop_target_pc != 0)

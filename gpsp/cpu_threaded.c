@@ -2829,7 +2829,6 @@ u8 function_cc *block_lookup_address_arm(u32 pc)
   jit_exec_enable();
 
   printf("bad jump %x (%x)\n", pc, reg[REG_PC]);
-  fflush(stdout);
   return NULL;
 }
 
@@ -2848,7 +2847,6 @@ u8 function_cc *block_lookup_address_thumb(u32 pc)
   }
   jit_exec_enable();
   printf("bad jump %x (%x)\n", pc, reg[REG_PC]);
-  fflush(stdout);
   return NULL;
 }
 

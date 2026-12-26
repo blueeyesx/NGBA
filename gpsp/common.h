@@ -73,6 +73,8 @@
 /* NGBA: libc Symbian (estlib) */
 #include <stdio.h>
 #include <time.h>
+/* NGBA: printf di Symbian membuka jendela konsol STDOUT di atas aplikasi (layar putih). */
+#define printf(...) ((void) 0)
 #if defined(ARM_ARCH) && !defined(__ARM_ARCH)
 #define __ARM_ARCH 6
 #endif
