@@ -15,7 +15,7 @@ static unsigned short g_video[GBA_SCREEN_BUFFER_SIZE / 2] __attribute__((aligned
 static int g_loaded = 0;
 static unsigned g_keys = 0, g_fc = 0, g_oldPad = 0;
 static int g_rendered = 1, g_skip = 0, g_skipCnt = 0;
-static int g_rate = 32000, g_audioOn = 1;
+static int g_rate = 32000, g_audioOn = 1, g_stretch = 0;
 static short* g_ring = 0;
 static short* g_tmp = 0;
 static int g_rHead = 0, g_rCount = 0;
@@ -96,6 +96,7 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 	fseek(f, 0, SEEK_END); sz = ftell(f); fclose(f);
 	if (sz < 0xC0 || sz > 0x2000000) { setErr("ukuran ROM tidak valid"); return 2; }
 
+	ngba_trace("Build gpSP r3 (WSOLA)");
 	ngba_trace("L2 siapkan memori gpSP");
 	dynarec_enable = 0;
 	init_gamepak_buffer();
@@ -218,7 +219,7 @@ static void ringPush(int l, int r) {
 static void pullSound(void) {
 	unsigned step = (unsigned) (((u64) sound_frequency << 16) / (unsigned) g_rate);
 	unsigned n, i;
-	{   /* jaga isi ring sekitar 80 ms: geser laju paling banyak 1% (tidak terdengar sebagai perubahan nada) */
+	if (!g_stretch) {   /* jaga isi ring sekitar 80 ms: geser laju paling banyak 1% (tidak terdengar sebagai perubahan nada) */
 		int target = g_rate / 12;
 		int diff = g_rCount - target;
 		if (diff > target) diff = target;
@@ -268,6 +269,7 @@ void ngba_set_audio_rate(int rate) {
 	g_rHead = g_rCount = 0; g_frac = 0;
 }
 
+void ngba_audio_stretch(int on) { g_stretch = on ? 1 : 0; }
 int ngba_audio_avail(void) { return g_rCount; }
 void ngba_audio_enable(int on) { g_audioOn = on ? 1 : 0; if (!on) { g_rHead = g_rCount = 0; } }
 

@@ -21,6 +21,7 @@ public:
     void SetDynarec(bool on) { m_dynarec = on; }
     void SetAudioRate(int hz);
     void SetAudioOn(bool on);
+    void SetWsola(bool on);
     void SetVolume(int percent);
     void SetFrameskip(bool autoOn, int level, int fpsLock);
     void HintLate(bool late) { m_late = late; }
@@ -29,10 +30,11 @@ public:
     bool SaveState(int slot);
     bool LoadState(int slot);
     int  PullAudio(short* out, int frames);
+    void ApplyVolume(short* out, int frames);
 private:
     Emu();
     void ApplySkip();
     bool m_running; char m_err[160]; char m_rom[300]; char m_saveDir[300];
-    int m_speed, m_rate, m_volume, m_level, m_lock, m_curSkip, m_boost, m_score; bool m_auto, m_late, m_audioOn, m_skipBios, m_dynarec;
+    int m_speed, m_rate, m_volume, m_level, m_lock, m_curSkip, m_boost, m_score; bool m_auto, m_late, m_wsola, m_audioOn, m_skipBios, m_dynarec;
 };
 #endif

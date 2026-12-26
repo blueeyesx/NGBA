@@ -35,6 +35,7 @@ int  ngba_frame_rendered(void);            /* frame terakhir digambar? */
 
 /* audio: stereo interleaved int16. Mengembalikan jumlah frame (pasangan L/R) yang diisi, sisanya diisi nol. */
 int  ngba_audio_read(short* out, int frames);
+void ngba_audio_stretch(int on);
 int  ngba_audio_avail(void);
 void ngba_audio_enable(int on);
 void ngba_set_audio_rate(int rate);        /* ganti laju keluaran saat game berjalan */

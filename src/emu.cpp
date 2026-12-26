@@ -1,4 +1,5 @@
 #include "emu.h"
+#include "wsola.h"
 #include "audio.h"
 #include "ngba_glue.h"
 #include <string.h>
@@ -6,7 +7,7 @@
 
 Emu& Emu::Get() { static Emu* e = 0; if (!e) e = new Emu; return *e; }   // pointer statis: tanpa guard objek statis (aman di Symbian)
 Emu::Emu() : m_running(false), m_speed(100), m_rate(32000), m_volume(100), m_level(0), m_lock(0), m_curSkip(0), m_boost(0), m_score(0),
-    m_auto(true), m_late(false), m_audioOn(true), m_skipBios(true), m_dynarec(false) { m_err[0] = 0; m_rom[0] = 0; m_saveDir[0] = 0; }
+    m_auto(true), m_late(false), m_wsola(false), m_audioOn(true), m_skipBios(true), m_dynarec(false) { m_err[0] = 0; m_rom[0] = 0; m_saveDir[0] = 0; }
 
 static void copyStr(char* d, const char* s, int cap) { strncpy(d, s, cap - 1); d[cap - 1] = 0; }
 
@@ -20,6 +21,7 @@ bool Emu::Load(const char* rom, const char* biosDir, const char* saveDir) {
     if (rc != 0) { copyStr(m_err, ngba_error(), sizeof(m_err)); return false; }
     m_running = true; m_late = false; m_curSkip = 0; m_boost = 0; m_score = 0;
     ngba_audio_enable(m_audioOn ? 1 : 0);
+    wsola_reset();
     ApplySkip();
     ngba_jit_stop();
     if (m_dynarec) ngba_trace(ngba_jit_start() ? "Dynarec: AKTIF (tahap 3)" : "Dynarec: tidak bisa diaktifkan");
@@ -39,6 +41,10 @@ void Emu::SetSpeed(int p) { m_speed = p < 10 ? 10 : (p > 300 ? 300 : p); }
 void Emu::SetAudioRate(int hz) {
     if (hz < 8000) hz = 8000; if (hz == m_rate) return; m_rate = hz;
     if (m_running) { ngba_set_audio_rate(m_rate); ngbaAudioStop(); if (m_audioOn) ngbaAudioStart(m_rate); }
+}
+void Emu::SetWsola(bool on) {
+    ngba_audio_stretch(on ? 1 : 0);
+    if (on != m_wsola) { m_wsola = on; wsola_reset(); }
 }
 void Emu::SetAudioOn(bool on) {
     if (on == m_audioOn) return; m_audioOn = on;
@@ -92,11 +98,20 @@ bool Emu::LoadState(int slot) {
     FILE* f = fopen(p, "rb"); if (!f) return false; fclose(f);
     return m_running && ngba_load_state(p) != 0;
 }
+void Emu::ApplyVolume(short* out, int frames) {
+    if (m_volume == 100) return;
+    const int v = m_volume * 256 / 100;
+    for (int i = 0; i < frames * 2; ++i) { int s = (out[i] * v) >> 8; out[i] = (short)(s > 32767 ? 32767 : (s < -32768 ? -32768 : s)); }
+}
 int Emu::PullAudio(short* out, int frames) {
     static bool primed = false;                          // sudah punya cadangan cukup?
     static short lastL = 0, lastR = 0;                   // sampel terakhir yang dikirim
     int got = 0;
-    if (m_running && m_audioOn) {
+    if (m_running && m_audioOn && m_wsola) {
+        got = wsola_process(out, frames, m_rate);
+        ApplyVolume(out, got);
+        if (got > 0) { lastL = out[got * 2 - 2]; lastR = out[got * 2 - 1]; }
+    } else if (m_running && m_audioOn) {
         int avail = ngba_audio_avail();
         if (avail > frames * 6) {                        // latensi terlalu besar: buang yang lama
             short skip[512]; int drop = avail - frames * 3;
@@ -107,8 +122,7 @@ int Emu::PullAudio(short* out, int frames) {
         if (primed) {
             got = avail < frames ? avail : frames;
             if (got > 0) ngba_audio_read(out, got);
-            if (m_volume != 100) { const int v = m_volume * 256 / 100;
-                for (int i = 0; i < got * 2; ++i) { int s = (out[i] * v) >> 8; out[i] = (short)(s > 32767 ? 32767 : (s < -32768 ? -32768 : s)); } }
+            ApplyVolume(out, got);
             if (got > 0) { lastL = out[got * 2 - 2]; lastR = out[got * 2 - 1]; }
             if (got < frames) primed = false;            // habis: kumpulkan cadangan lagi
         }
