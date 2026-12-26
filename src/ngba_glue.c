@@ -10,6 +10,10 @@
 #define TMP_FRAMES  4096
 #define SAVE_MAX    (128 * 1024)
 extern bool require_m1_hle_bios;
+extern int ngba_rom_lazy;
+extern u32 ngba_rom_sigs;
+void ngba_preload_one(void);
+static unsigned g_tick = 0;
 
 static unsigned short g_video[GBA_SCREEN_BUFFER_SIZE / 2] __attribute__((aligned(4)));
 static int g_loaded = 0;
@@ -85,6 +89,7 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 	struct retro_game_info info;
 	int haveBios = 0;
 	FILE* f; long sz;
+	char sigPath[520]; u32 sig[4]; u32 idWord = 0;
 
 	ngba_unload();
 	g_err[0] = 0;
@@ -96,7 +101,7 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 	fseek(f, 0, SEEK_END); sz = ftell(f); fclose(f);
 	if (sz < 0xC0 || sz > 0x2000000) { setErr("ukuran ROM tidak valid"); return 2; }
 
-	ngba_trace("Build gpSP r9 (tampilan 4:3)");
+	ngba_trace("Build gpSP r10 (muat cepat)");
 	ngba_trace("L2 siapkan memori gpSP");
 	dynarec_enable = 0;
 	init_gamepak_buffer();
@@ -116,17 +121,6 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 	if (biosPath && *biosPath && load_bios((char*) biosPath) == 0 && bios_rom[0] == 0x18) haveBios = 1;
 	if (!haveBios) memcpy(bios_rom, open_gba_bios_rom, sizeof(bios_rom));
 
-	ngba_trace("L6 loadROM");
-	memset(gamepak_backup, 0xFF, SAVE_MAX);
-	memset(&info, 0, sizeof(info));
-	info.path = romPath;
-	if (load_gamepak(&info, romPath, FEAT_AUTODETECT, FEAT_AUTODETECT, SERIAL_MODE_DISABLED) != 0) {
-		setErr("ROM ditolak core (bukan ROM GBA?)");
-		ngba_unload();
-		return 12;
-	}
-	if (require_m1_hle_bios) memcpy(bios_rom, open_gba_bios_rom, sizeof(bios_rom));
-
 	{   /* <saveDir>/<nama rom tanpa ekstensi>.sav */
 		const char* bn = baseName(romPath);
 		const char* dot = strrchr(bn, '.');
@@ -137,6 +131,32 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 		if (dl > 280) dl = 280;
 		sprintf(g_savePath, "%.*s/%.*s.sav", dl, dir, n, bn);
 	}
+	/* <nama>.sig: hasil pemindaian ROM dari pemuatan sebelumnya -> pemuatan berikutnya jauh lebih cepat */
+	sprintf(sigPath, "%.*s.sig", (int) strlen(g_savePath) - 4, g_savePath);
+	memset(sig, 0, sizeof(sig));
+	f = fopen(romPath, "rb");
+	if (f) { fseek(f, 0xAC, SEEK_SET); if (fread(&idWord, 1, 4, f) != 4) idWord = 0; fclose(f); }
+	f = fopen(sigPath, "rb");
+	if (f) { if (fread(sig, 1, sizeof(sig), f) != sizeof(sig)) sig[0] = 0; fclose(f); }
+	ngba_rom_lazy = sig[0] == 0x4E475331u && sig[1] == (u32) sz && sig[2] == idWord;
+	ngba_rom_sigs = ngba_rom_lazy ? sig[3] : 0;
+
+	ngba_trace("L6 loadROM");
+	memset(gamepak_backup, 0xFF, SAVE_MAX);
+	memset(&info, 0, sizeof(info));
+	info.path = romPath;
+	if (load_gamepak(&info, romPath, FEAT_AUTODETECT, FEAT_AUTODETECT, SERIAL_MODE_DISABLED) != 0) {
+		setErr("ROM ditolak core (bukan ROM GBA?)");
+		ngba_unload();
+		return 12;
+	}
+	if (require_m1_hle_bios) memcpy(bios_rom, open_gba_bios_rom, sizeof(bios_rom));
+	if (!ngba_rom_lazy) {
+		sig[0] = 0x4E475331u; sig[1] = (u32) sz; sig[2] = idWord; sig[3] = ngba_rom_sigs;
+		f = fopen(sigPath, "wb");
+		if (f) { fwrite(sig, 1, sizeof(sig), f); fclose(f); }
+	}
+
 	ngba_trace("L7 file save");
 	f = fopen(g_savePath, "rb");
 	if (f) { size_t got = fread(gamepak_backup, 1, SAVE_MAX, f); (void) got; fclose(f); }
@@ -247,6 +267,7 @@ void ngba_run_frame(void) {
 	if (!g_loaded) return;
 	applyKeys();
 	rtc_frame_update();
+	if (++g_tick & 1) ngba_preload_one();          /* sisa ROM, 32 KB tiap dua frame */
 	if (g_skipCnt > 0) { --g_skipCnt; skip_next_frame = 1; }
 	else { g_skipCnt = g_skip; skip_next_frame = 0; }
 	if (g_skipOnce) { g_skipOnce = 0; if (!g_skip) skip_next_frame = 1; }

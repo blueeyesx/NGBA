@@ -13,24 +13,26 @@
 
 // ---------------- log otomatis ----------------
 // E:\GBA\log\ngba.log (cadangan C:\Data\NGBA\log\ bila E: tidak bisa ditulis). Log sesi lalu: ngba_lama.log.
+static RFs gLogFs;
+static RFile gLogFile;
+static TBool gLogOpen = EFalse;
 static void WriteLog(const TDesC8& aLine, TBool aReset = EFalse) {
-    RFs fs; if (fs.Connect() != KErrNone) return;
-    for (TInt d = 0; d < 2; ++d) {
-        TFileName dir; if (d == 0) dir.Copy(_L("E:\\GBA\\log\\")); else dir.Copy(_L("C:\\Data\\NGBA\\log\\"));
-        fs.MkDirAll(dir);
-        TFileName file(dir); file.Append(_L("ngba.log"));
-        if (aReset) { TFileName old(dir); old.Append(_L("ngba_lama.log")); fs.Delete(old); fs.Rename(file, old); }
-        RFile f;
-        TInt err = f.Open(fs, file, EFileWrite);
-        if (err != KErrNone) err = f.Create(fs, file, EFileWrite);
-        if (err != KErrNone) continue;
-        TInt pos = 0; f.Seek(ESeekEnd, pos);
-        f.Write(aLine); _LIT8(KEol, "\r\n"); f.Write(KEol);
-        f.Flush();
-        f.Close();
-        break;
+    if (!gLogOpen) {
+        if (gLogFs.Connect() != KErrNone) return;
+        for (TInt d = 0; d < 2 && !gLogOpen; ++d) {
+            TFileName dir; if (d == 0) dir.Copy(_L("E:\\GBA\\log\\")); else dir.Copy(_L("C:\\Data\\NGBA\\log\\"));
+            gLogFs.MkDirAll(dir);
+            TFileName file(dir); file.Append(_L("ngba.log"));
+            if (aReset) { TFileName old(dir); old.Append(_L("ngba_lama.log")); gLogFs.Delete(old); gLogFs.Rename(file, old); }
+            TInt err = gLogFile.Open(gLogFs, file, EFileWrite | EFileShareReadersOrWriters);
+            if (err != KErrNone) err = gLogFile.Create(gLogFs, file, EFileWrite | EFileShareReadersOrWriters);
+            if (err != KErrNone) continue;
+            TInt pos = 0; gLogFile.Seek(ESeekEnd, pos);
+            gLogOpen = ETrue;
+        }
+        if (!gLogOpen) { gLogFs.Close(); return; }
     }
-    fs.Close();
+    gLogFile.Write(aLine); _LIT8(KEol, "\r\n"); gLogFile.Write(KEol);
 }
 static void LogPath(const char* aTag, const TDesC& aPath, TInt aA = 0, TInt aB = 0, TInt aC = 0) {
     TBuf8<360> l; l.Copy(TPtrC8((const TUint8*)aTag));
@@ -235,7 +237,6 @@ void CNgbaView::Present() {
     iGamePresent = ETrue;
     DrawNow();
     iGamePresent = EFalse;
-    iCoeEnv->WsSession().Flush();
 }
 void CNgbaView::SetTimer(int ms) { if (iTicker) iTicker->Schedule(ms); }
 long long CNgbaView::NowUs() {                        // jam monoton resolusi 1 ms
@@ -311,6 +312,33 @@ void CNgbaView::Log(const char* msg) { WriteLog(TPtrC8((const TUint8*)msg)); }
 // ---- daftar game + sampul ----
 static bool EndsWithNoCase(const TDesC& a, const TDesC& ext) { TInt la = a.Length(), le = ext.Length(); return la > le && a.Right(le).CompareF(ext) == 0; }
 
+static TBool ReadCover(RFs& fs, const TDesC& aFile, const TUint32* aKey, Game& g) {
+    RFile f; if (f.Open(fs, aFile, EFileRead) != KErrNone) return EFalse;
+    TBuf8<24> head; TBool ok = EFalse;
+    if (f.Read(head, 24) == KErrNone && head.Length() == 24) {
+        TUint32 h[6]; Mem::Copy(h, head.Ptr(), 24);
+        const TInt w = (TInt)h[4], ht = (TInt)h[5];
+        if (h[0] == aKey[0] && h[1] == aKey[1] && h[2] == aKey[2] && h[3] == aKey[3] && w > 0 && w <= 192 && ht > 0 && ht <= 192) {
+            unsigned short* px = (unsigned short*)malloc((size_t)w * ht * 2);
+            if (px) {
+                TPtr8 p((TUint8*)px, 0, w * ht * 2);
+                if (f.Read(p, w * ht * 2) == KErrNone && p.Length() == w * ht * 2) { g.cover.px = px; g.cover.w = w; g.cover.h = ht; ok = ETrue; }
+                else free(px);
+            }
+        }
+    }
+    f.Close();
+    return ok;
+}
+static void WriteCover(RFs& fs, const TDesC& aFile, const TUint32* aKey, const Game& g) {
+    fs.MkDirAll(aFile);
+    RFile f; if (f.Replace(fs, aFile, EFileWrite) != KErrNone) return;
+    TUint32 h[6] = { aKey[0], aKey[1], aKey[2], aKey[3], (TUint32)g.cover.w, (TUint32)g.cover.h };
+    f.Write(TPtrC8((const TUint8*)h, 24));
+    f.Write(TPtrC8((const TUint8*)g.cover.px, g.cover.w * g.cover.h * 2));
+    f.Close();
+}
+
 void CNgbaView::LoadCover(const TDesC& aDir, const TDesC& aBase, Game& g) {
     static const TText* exts[5] = { (const TText*)L".png", (const TText*)L".jpg", (const TText*)L".jpeg", (const TText*)L".bmp", (const TText*)L".gif" };
     static const TText* subs[3] = { (const TText*)L"", (const TText*)L"covers\\", (const TText*)L"cover\\" };
@@ -321,7 +349,10 @@ void CNgbaView::LoadCover(const TDesC& aDir, const TDesC& aBase, Game& g) {
         if (path.Length() + sb.Length() + aBase.Length() + ex.Length() > path.MaxLength()) continue;
         path.Append(sb); path.Append(aBase); path.Append(ex);
         TEntry en; if (iFs.Entry(path, en) != KErrNone) continue;
-        if (DecodeCover(path, g)) return;
+        TFileName cache(_L("E:\\GBA\\cache\\")); cache.Append(aBase.Left(100)); cache.Append(_L(".cvr"));
+        TUint32 key[4] = { 0x43565231, (TUint32)en.iSize, I64LOW(en.iModified.Int64()), I64HIGH(en.iModified.Int64()) };
+        if (ReadCover(iFs, cache, key, g)) return;
+        if (DecodeCover(path, g)) { WriteCover(iFs, cache, key, g); return; }
     }
     LogPath("Sampul tidak tampil untuk: ", aBase);
 }
