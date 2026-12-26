@@ -27,7 +27,7 @@ SYSTEMINCLUDE   ..\gpsp
 SYSTEMINCLUDE   ..\src\compat
 
 SOURCEPATH      ..\src
-SOURCE          ngba_app.cpp ui_engine.cpp canvas.cpp emu.cpp filters.cpp audio_symbian.cpp audio_stub.cpp ngba_glue.c ngba_compat.c
+SOURCE          ngba_app.cpp ui_engine.cpp canvas.cpp emu.cpp filters.cpp audio_symbian.cpp audio_stub.cpp ngba_glue.c ngba_compat.c wsola.c
 
 SOURCEPATH      ..\gpsp
 SOURCE          main.c gba_memory.c video.c sound.c savestate.c cheats.c serial.c gbp.c rfu.c serial_proto.c link_bus.c link_sio.c
