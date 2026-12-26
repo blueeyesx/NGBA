@@ -11,14 +11,14 @@ int fltPlan(int f, int sw, int sh, int tw, int th, int* ow, int* oh) {
     switch (f) {
     case FLT_SCANLINES: case FLT_SCANVIVID:
         *ow = tw; *oh = th; return f;
-    case FLT_SCALE2X: *ow = sw * 2; *oh = sh * 2; return f;
-    case FLT_SCALE3X: *ow = sw * 3; *oh = sh * 3; return f;
+    case FLT_SCALE2X: case FLT_SCALE3X:
+        *ow = tw; *oh = th; return f;
     case FLT_VIVID: case FLT_GBACOLOR: case FLT_GRAY: return f;
     default: return (f == FLT_BILINEAR) ? FLT_BILINEAR : FLT_NONE;   // NEAREST = diperbesar Qt dengan penghalusan
     }
 }
 
-bool fltSmooth(int eff) { return eff == FLT_SCALE2X || eff == FLT_SCALE3X; }
+bool fltSmooth(int eff) { (void)eff; return false; }   // semua filter kini keluar seukuran target
 
 // ---- tabel warna 64K (dibuat sekali saat pertama dipakai) ----
 static unsigned short* g_lut[3] = { 0, 0, 0 };   // 0 vivid, 1 gba color, 2 gray
@@ -102,47 +102,48 @@ static void runScan(bool vivid, const unsigned short* src, int ss, int sw, int s
 
 static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
-static void runScale2x(const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds) {
-    for (int y = 0; y < sh; ++y) {
-        const unsigned short* up = src + clampi(y - 1, 0, sh - 1) * ss;
-        const unsigned short* mid = src + y * ss;
-        const unsigned short* dn = src + clampi(y + 1, 0, sh - 1) * ss;
-        unsigned short* d0 = dst + (y * 2) * ds; unsigned short* d1 = d0 + ds;
-        for (int x = 0; x < sw; ++x) {
-            int xl = x > 0 ? x - 1 : 0, xr = x < sw - 1 ? x + 1 : sw - 1;
-            unsigned short B = up[x], D = mid[xl], E = mid[x], F = mid[xr], H = dn[x];
+// Scale2x/Scale3x langsung pada ukuran layar: hanya sub-piksel yang benar-benar tampil yang dihitung,
+// jadi bebannya sama untuk 2x maupun 3x dan tidak perlu buffer besar + pengecilan kedua.
+static void runScaleN(int n, const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds, int ow, int oh) {
+    unsigned short xm[640];                              // (kolom sumber << 2) | sub-kolom
+    if (ow > 640) ow = 640;
+    for (int x = 0; x < ow; ++x) { int v = ((x * 2 + 1) * sw * n) / (ow * 2); xm[x] = (unsigned short)(((v / n) << 2) | (v % n)); }
+    int lastV = -1;
+    for (int y = 0; y < oh; ++y) {
+        unsigned short* d = dst + y * ds;
+        const int v = ((y * 2 + 1) * sh * n) / (oh * 2);
+        if (v == lastV) { memcpy(d, d - ds, ow * 2); continue; }
+        lastV = v;
+        const int sy = v / n, qy = v % n;
+        const unsigned short* up = src + clampi(sy - 1, 0, sh - 1) * ss;
+        const unsigned short* mid = src + sy * ss;
+        const unsigned short* dn = src + clampi(sy + 1, 0, sh - 1) * ss;
+        for (int x = 0; x < ow; ++x) {
+            const int sx = xm[x] >> 2, qx = xm[x] & 3;
+            const unsigned short E = mid[sx];
+            const unsigned short B = up[sx], H = dn[sx];
+            const unsigned short D = mid[sx > 0 ? sx - 1 : 0], F = mid[sx < sw - 1 ? sx + 1 : sx];
+            unsigned short out = E;
             if (B != H && D != F) {
-                d0[x * 2] = D == B ? D : E;     d0[x * 2 + 1] = B == F ? F : E;
-                d1[x * 2] = D == H ? D : E;     d1[x * 2 + 1] = H == F ? F : E;
-            } else { d0[x * 2] = d0[x * 2 + 1] = d1[x * 2] = d1[x * 2 + 1] = E; }
-        }
-    }
-}
-
-static void runScale3x(const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds) {
-    for (int y = 0; y < sh; ++y) {
-        const unsigned short* up = src + clampi(y - 1, 0, sh - 1) * ss;
-        const unsigned short* mid = src + y * ss;
-        const unsigned short* dn = src + clampi(y + 1, 0, sh - 1) * ss;
-        unsigned short* d0 = dst + (y * 3) * ds; unsigned short* d1 = d0 + ds; unsigned short* d2 = d1 + ds;
-        for (int x = 0; x < sw; ++x) {
-            int xl = x > 0 ? x - 1 : 0, xr = x < sw - 1 ? x + 1 : sw - 1;
-            unsigned short A = up[xl], B = up[x], C = up[xr], D = mid[xl], E = mid[x], F = mid[xr], G = dn[xl], H = dn[x], I = dn[xr];
-            unsigned short e[9];
-            if (B != H && D != F) {
-                e[0] = D == B ? D : E;
-                e[1] = ((D == B && E != C) || (B == F && E != A)) ? B : E;
-                e[2] = B == F ? F : E;
-                e[3] = ((D == B && E != G) || (D == H && E != A)) ? D : E;
-                e[4] = E;
-                e[5] = ((B == F && E != I) || (H == F && E != C)) ? F : E;
-                e[6] = D == H ? D : E;
-                e[7] = ((D == H && E != I) || (H == F && E != G)) ? H : E;
-                e[8] = H == F ? F : E;
-            } else { for (int i = 0; i < 9; ++i) e[i] = E; }
-            d0[x * 3] = e[0]; d0[x * 3 + 1] = e[1]; d0[x * 3 + 2] = e[2];
-            d1[x * 3] = e[3]; d1[x * 3 + 1] = e[4]; d1[x * 3 + 2] = e[5];
-            d2[x * 3] = e[6]; d2[x * 3 + 1] = e[7]; d2[x * 3 + 2] = e[8];
+                if (n == 2) {
+                    const unsigned short hor = qx ? F : D, ver = qy ? H : B;
+                    if (hor == ver) out = hor;
+                } else {
+                    const int xl = sx > 0 ? sx - 1 : 0, xr = sx < sw - 1 ? sx + 1 : sx;
+                    switch (qy * 3 + qx) {
+                    case 0: if (D == B) out = D; break;
+                    case 1: if ((D == B && E != up[xr]) || (B == F && E != up[xl])) out = B; break;
+                    case 2: if (B == F) out = F; break;
+                    case 3: if ((D == B && E != dn[xl]) || (D == H && E != up[xl])) out = D; break;
+                    case 5: if ((B == F && E != dn[xr]) || (H == F && E != up[xr])) out = F; break;
+                    case 6: if (D == H) out = D; break;
+                    case 7: if ((D == H && E != dn[xr]) || (H == F && E != dn[xl])) out = H; break;
+                    case 8: if (H == F) out = F; break;
+                    default: break;
+                    }
+                }
+            }
+            d[x] = out;
         }
     }
 }
@@ -154,8 +155,8 @@ void fltRun(int eff, const unsigned short* src, int ss, int sw, int sh, unsigned
     case FLT_VIVID:      runLut(0, src, ss, sw, sh, dst, ds); break;
     case FLT_GBACOLOR:   runLut(1, src, ss, sw, sh, dst, ds); break;
     case FLT_GRAY:       runLut(2, src, ss, sw, sh, dst, ds); break;
-    case FLT_SCALE2X:    runScale2x(src, ss, sw, sh, dst, ds); break;
-    case FLT_SCALE3X:    runScale3x(src, ss, sw, sh, dst, ds); break;
+    case FLT_SCALE2X:    runScaleN(2, src, ss, sw, sh, dst, ds, ow, oh); break;
+    case FLT_SCALE3X:    runScaleN(3, src, ss, sw, sh, dst, ds, ow, oh); break;
     default: break;
     }
 }
