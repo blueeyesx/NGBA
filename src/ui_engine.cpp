@@ -238,7 +238,16 @@ struct NgbaUi::Impl {
                 unsigned fc = Emu::Get().FrameCount();
                 if (!(fimg && fc == fimgFc && eff == fimgEff && fimgTw == tw && fimgTh == th)) {
                     if (!fimg || fimgW != ow || fimgH != oh) { free(fimg); fimg = (unsigned short*)malloc((size_t)ow * oh * 2); fimgW = ow; fimgH = oh; }
-                    if (fimg) { fltRun(eff, src, NGBA_W, NGBA_W, NGBA_H, fimg, ow, ow, oh); fimgFc = fc; fimgEff = eff; fimgTw = tw; fimgTh = th; }
+                    if (fimg) {
+                        // FSR1 CPU is expensive on ARM11: keep full EASU+RCAS quality,
+                        // but refresh the cached image every second rendered frame.
+                        // Always refresh immediately after filter/size changes or first allocation.
+                        bool forceRefresh = (fimgEff != eff || fimgTw != tw || fimgTh != th);
+                        if (forceRefresh || ((fc & 1u) == 0u))
+                            fltRun(eff, src, NGBA_W, NGBA_W, NGBA_H, fimg, ow, ow, oh);
+                        fimgFc = fc;
+                        fimgEff = eff; fimgTw = tw; fimgTh = th;
+                    }
                 }
                 if (fimg) cvBlit(c, fimg, ow, ow, oh, tx, ty, tw, th, fltSmooth(eff) && (ow != tw || oh != th));
             }
