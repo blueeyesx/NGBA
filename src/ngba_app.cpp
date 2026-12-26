@@ -1,4 +1,5 @@
 // NGBA - aplikasi Symbian native (S60 3rd Edition FP1/FP2), tanpa Qt.
+#include <stdio.h>
 #include "ngba_app.h"
 #include <aknnotedialog.h>
 #include <eikstart.h>
@@ -107,6 +108,7 @@ void CNgbaView::ConstructL(const TRect& aRect) {
 }
 
 CNgbaView::~CNgbaView() {
+    delete iScr;
     delete iTicker;
     ReleaseFonts();
     delete iGc; delete iDev; delete iBmp;
@@ -165,6 +167,54 @@ void CNgbaView::RenderIfDirty() {
     iBmp->UnlockHeap();
 }
 
+// Bitmap 16 bit harus dikonversi window server ke format layar (N95: 32 bit) di setiap gambar.
+// Di sini konversinya bisa dilakukan sendiri; kedua cara diukur di awal lalu dipakai yang tercepat.
+void CNgbaView::BlitGame(CWindowGc& gc) {
+    const TDisplayMode mode = Window().DisplayMode();
+    const TBool can = mode == EColor16MU || mode == EColor16MA;
+    const int which = !can ? 0 : (iBlitN < 30 ? 0 : (iBlitN < 60 ? 1 : (iBlitUs[1] < iBlitUs[0] ? 1 : 0)));
+    const long long t0 = NowUs();
+    const TSize sz = iBmp->SizeInPixels();
+    if (which == 1) {
+        if (iScr && iScr->SizeInPixels() != sz) { delete iScr; iScr = 0; }
+        if (!iScr) {
+            iScr = new CFbsBitmap;
+            if (iScr && iScr->Create(sz, mode) != KErrNone) { delete iScr; iScr = 0; }
+        }
+    }
+    if (which == 1 && iScr) {
+        static TUint32 hi[256], lo[256]; static TBool ready = EFalse;
+        if (!ready) {
+            for (int v = 0; v < 256; ++v) {
+                const int r = v >> 3, gh = v & 7, gl = v >> 5, b = v & 31;
+                hi[v] = 0xFF000000u | (((r << 3) | (r >> 2)) << 16) | (((gh << 5) | (gh >> 1)) << 8);
+                lo[v] = ((gl << 2) << 8) | ((b << 3) | (b >> 2));
+            }
+            ready = ETrue;
+        }
+        const int srcStride = CFbsBitmap::ScanLineLength(sz.iWidth, EColor64K) / 2;
+        const int dstStride = CFbsBitmap::ScanLineLength(sz.iWidth, mode) / 4;
+        iScr->LockHeap();
+        const unsigned short* s = (const unsigned short*)iBmp->DataAddress();
+        TUint32* d = (TUint32*)iScr->DataAddress();
+        for (int y = 0; y < sz.iHeight; ++y, s += srcStride, d += dstStride)
+            for (int x = 0; x < sz.iWidth; ++x) { const unsigned c = s[x]; d[x] = hi[c >> 8] | lo[c & 255]; }
+        iScr->UnlockHeap();
+        gc.BitBlt(TPoint(0, 0), iScr);
+    } else {
+        gc.BitBlt(TPoint(0, 0), iBmp);
+    }
+    iCoeEnv->WsSession().Flush();
+    if (can && iBlitN < 60) {
+        if (iBlitN % 30 >= 5) iBlitUs[which] += NowUs() - t0;     // 5 gambar pertama tidak dihitung
+        if (++iBlitN == 60) {
+            char m[96];
+            sprintf(m, "Blit: 16 bit %d us, format layar %d us", (int)(iBlitUs[0] / 25), (int)(iBlitUs[1] / 25));
+            Log(m);
+        }
+    }
+}
+
 void CNgbaView::Draw(const TRect&) const {
     CNgbaView* self = const_cast<CNgbaView*>(this);
     static TBool first = ETrue;
@@ -172,7 +222,8 @@ void CNgbaView::Draw(const TRect&) const {
     self->RenderIfDirty();
     if (first) { first = EFalse; BootLog(iBmp ? "11 Render selesai" : "11 bitmap NULL"); }
     CWindowGc& gc = SystemGc();
-    if (iBmp) gc.BitBlt(TPoint(0, 0), iBmp); else { gc.SetBrushColor(KRgbBlack); gc.Clear(); }
+    if (iBmp && iGamePresent) self->BlitGame(gc);
+    else if (iBmp) gc.BitBlt(TPoint(0, 0), iBmp); else { gc.SetBrushColor(KRgbBlack); gc.Clear(); }
 }
 
 // ---------------- IPlatform ----------------
@@ -181,7 +232,9 @@ void CNgbaView::Invalidate() { iDirty = ETrue; if (iStarted) DrawDeferred(); }
 void CNgbaView::Present() {
     if (!iStarted) return;
     iDirty = ETrue;
+    iGamePresent = ETrue;
     DrawNow();
+    iGamePresent = EFalse;
     iCoeEnv->WsSession().Flush();
 }
 void CNgbaView::SetTimer(int ms) { if (iTicker) iTicker->Schedule(ms); }

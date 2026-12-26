@@ -55,6 +55,8 @@ private:
     static int TranslateScan(TInt aScan);
 
     NgbaUi* iUi;
+    CFbsBitmap* iScr; int iBlitN; long long iBlitUs[2]; TBool iGamePresent;
+    void BlitGame(CWindowGc& gc);
     CFbsBitmap* iBmp; CFbsBitmapDevice* iDev; CFbsBitGc* iGc;
     CTicker* iTicker;
     TBool iDirty, iStarted;

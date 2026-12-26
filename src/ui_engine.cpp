@@ -124,7 +124,7 @@ struct NgbaUi::Impl {
         if (!haveKeys) DefaultKeys();
         if (fpsLock != 0 && (fpsLock < 10 || fpsLock > 60 || fpsLock % 5)) fpsLock = 0;
         if (skip < 0 || skip > 4) skip = 1; if (autoSkip && skip == 0) skip = 1;
-        if (slot < 1 || slot > 5) slot = 1; if (view != 0 && view != 3 && view != 4) view = 0;
+        if (slot < 1 || slot > 5) slot = 1; if (view != 0 && view != 3 && view != 4 && view != 5) view = 0;
         if (vol < 0) vol = 0; if (vol > 400) vol = 400; if (rateIdx < 0 || rateIdx >= NRATE) rateIdx = 2;
         if (filter < 0 || filter >= FLT_COUNT) filter = 0;
         if (scanLevel < 0 || scanLevel > 2) scanLevel = 1;
@@ -219,6 +219,10 @@ struct NgbaUi::Impl {
     void DropBack() { free(bg); bg = 0; }
     void TargetRect(int sw, int sh, int* x, int* y, int* w, int* h) {
         if (view == 4) { *x = 0; *y = 0; *w = W; *h = H; return; }
+        if (view == 5) {                                     // 4:3 seperti layar TV, di tengah
+            int aw = W, ah = W * 3 / 4; if (ah > H) { ah = H; aw = H * 4 / 3; }
+            *x = (W - aw) / 2; *y = (H - ah) / 2; *w = aw; *h = ah; return;
+        }
         int tw = sw, th = sh;
         if (view != 3 || tw > W || th > H) { if (W * sh <= H * sw) { tw = W; th = W * sh / sw; } else { th = H; tw = H * sw / sh; } }
         *x = (W - tw) / 2; *y = (H - th) / 2; *w = tw; *h = th;
@@ -281,7 +285,7 @@ struct NgbaUi::Impl {
         static long long usShow = 0; static int nShow = 0;
         long long now = pl->NowUs() - t0; long long step = (long long)(1000000.0 / Emu::Get().Fps()); int caught = 0;
         while (now >= next && caught < 2) {
-            Emu::Get().HintLate(caught > 0 || (now - next) > step / 2);
+            Emu::Get().HintLate((now - next) > step);
             if (caught == 0 && now - next >= step) Emu::Get().SkipRender();   // frame susulan: tidak akan tampil
             unsigned before = Emu::Get().FrameCount(); long long a = pl->NowUs();
             Emu::Get().RunFrame();
@@ -373,6 +377,7 @@ struct NgbaUi::Impl {
         case MI_VIEW:
             if (view == 3) strcpy(o, "Tampilan: Native (240x160)");
             else if (view == 4) strcpy(o, "Tampilan: Regang penuh");
+            else if (view == 5) { int x, y, w, h; TargetRect(240, 160, &x, &y, &w, &h); sprintf(o, "Tampilan: 4:3 (%dx%d)", w, h); }
             else { int x, y, w, h; TargetRect(240, 160, &x, &y, &w, &h); sprintf(o, "Tampilan: Penuh 3:2 (%dx%d)", w, h); }
             break;
         case MI_ORIENT: sprintf(o, "Orientasi layar: %s", ORIENT_NAME[orient]); break;
@@ -415,7 +420,7 @@ struct NgbaUi::Impl {
         case MI_CPU: GoPage(6, 0); return; case MI_VIDEO: GoPage(1, 0); return; case MI_AUDIO: GoPage(2, 0); return;
         case MI_CONTROLS: GoPage(3, 0); return; case MI_KEYS: GoPage(4, 0); return; case MI_BACK: BackPage(); return;
         case MI_KEYRESET: DefaultKeys(); SaveSettings(); strcpy(msg, "Tombol dikembalikan ke default"); pl->Invalidate(); return;
-        case MI_VIEW: view = (view == 0) ? 3 : (view == 3 ? 4 : 0); break;
+        case MI_VIEW: view = (view == 0) ? 5 : (view == 5 ? 3 : (view == 3 ? 4 : 0)); break;
         case MI_ORIENT: StepOrient(1); break;
         case MI_FILTER: filter = (filter + 1) % FLT_COUNT; fimgEff = -1; break;
         case MI_SCANLV: StepScanLevel(1); break;

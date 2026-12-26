@@ -69,7 +69,7 @@ void Emu::RunFrame() {
     if (!m_running) return;
     if (m_lock == 0 && m_auto) {
         // Otomatis bertahap: naik bila terus terlambat, turun pelan bila sudah terkejar.
-        int cap = levelToSkip(m_level) + 2;
+        int cap = levelToSkip(m_level);                  // tidak melebihi pilihan pengguna
         m_score += m_late ? 1 : -1;
         if (m_score >= 8) { ++m_boost; m_score = 0; }
         else if (m_score <= -30) { --m_boost; m_score = 0; }

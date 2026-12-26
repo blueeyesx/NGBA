@@ -96,7 +96,7 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 	fseek(f, 0, SEEK_END); sz = ftell(f); fclose(f);
 	if (sz < 0xC0 || sz > 0x2000000) { setErr("ukuran ROM tidak valid"); return 2; }
 
-	ngba_trace("Build gpSP r7 (Scale kualitas dipercepat)");
+	ngba_trace("Build gpSP r9 (tampilan 4:3)");
 	ngba_trace("L2 siapkan memori gpSP");
 	dynarec_enable = 0;
 	init_gamepak_buffer();
@@ -249,7 +249,7 @@ void ngba_run_frame(void) {
 	rtc_frame_update();
 	if (g_skipCnt > 0) { --g_skipCnt; skip_next_frame = 1; }
 	else { g_skipCnt = g_skip; skip_next_frame = 0; }
-	if (g_skipOnce) { g_skipOnce = 0; skip_next_frame = 1; }
+	if (g_skipOnce) { g_skipOnce = 0; if (!g_skip) skip_next_frame = 1; }
 	g_rendered = !skip_next_frame;
 
 #ifdef HAVE_DYNAREC
