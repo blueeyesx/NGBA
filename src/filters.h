@@ -3,7 +3,7 @@
 // FLT_NONE dan FLT_BILINEAR memakai scaler CPU native di canvas.cpp (tanpa Qt).
 // Urutan di menu = urutan enum. Filter berat (HQ/xBRZ/FXAA) sengaja tidak ada: ARM11 330 MHz tidak sanggup.
 enum { FLT_NONE = 0, FLT_BILINEAR, FLT_SCANLINES, FLT_SCANVIVID, FLT_VIVID, FLT_GBACOLOR, FLT_GRAY,
-       FLT_SCALE2X, FLT_SCALE3X, FLT_SHARPSMOOTH, FLT_COUNT };
+       FLT_SCALE2X, FLT_SCALE3X, FLT_COUNT };
 
 const char* fltName(int f);
 // Level garis Scanlines: 0 = tipis, 1 = sedang, 2 = tebal
