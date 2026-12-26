@@ -14,7 +14,7 @@ extern bool require_m1_hle_bios;
 static unsigned short g_video[GBA_SCREEN_BUFFER_SIZE / 2] __attribute__((aligned(4)));
 static int g_loaded = 0;
 static unsigned g_keys = 0, g_fc = 0, g_oldPad = 0;
-static int g_rendered = 1, g_skip = 0, g_skipCnt = 0;
+static int g_rendered = 1, g_skip = 0, g_skipCnt = 0, g_skipOnce = 0;
 static int g_rate = 32000, g_audioOn = 1, g_stretch = 0;
 static short* g_ring = 0;
 static short* g_tmp = 0;
@@ -96,7 +96,7 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 	fseek(f, 0, SEEK_END); sz = ftell(f); fclose(f);
 	if (sz < 0xC0 || sz > 0x2000000) { setErr("ukuran ROM tidak valid"); return 2; }
 
-	ngba_trace("Build gpSP r3 (WSOLA)");
+	ngba_trace("Build gpSP r4 (WSOLA, tampil langsung)");
 	ngba_trace("L2 siapkan memori gpSP");
 	dynarec_enable = 0;
 	init_gamepak_buffer();
@@ -241,12 +241,15 @@ static void pullSound(void) {
 	}
 }
 
+void ngba_skip_once(void) { g_skipOnce = 1; }
+
 void ngba_run_frame(void) {
 	if (!g_loaded) return;
 	applyKeys();
 	rtc_frame_update();
 	if (g_skipCnt > 0) { --g_skipCnt; skip_next_frame = 1; }
 	else { g_skipCnt = g_skip; skip_next_frame = 0; }
+	if (g_skipOnce) { g_skipOnce = 0; skip_next_frame = 1; }
 	g_rendered = !skip_next_frame;
 
 #ifdef HAVE_DYNAREC

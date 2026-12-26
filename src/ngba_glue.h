@@ -23,6 +23,7 @@ int ngba_jit_start(void);            /* aktifkan dynarec */
 void ngba_jit_stop(void);
 void ngba_trace(const char* msg);   /* diisi oleh ngba_app.cpp */
 
+void ngba_skip_once(void);                 /* lewati gambar 1 frame */
 void ngba_run_frame(void);                 /* jalankan 1 frame GBA + tarik audio ke ring */
 void ngba_set_key(int id, int down);
 int  ngba_pressed(int id);

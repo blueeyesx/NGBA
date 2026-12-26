@@ -1,4 +1,3 @@
-#include "jit_thumb.h"
 #include "ui_engine.h"
 #include "emu.h"
 #include "filters.h"
@@ -279,9 +278,11 @@ struct NgbaUi::Impl {
     void GameTick() {
         if (menuOpen || !Emu::Get().Running()) { pl->SetTimer(0); return; }
         static long long usDraw = 0, usSkip = 0; static int nDraw = 0, nSkip = 0;
+        static long long usShow = 0; static int nShow = 0;
         long long now = pl->NowUs() - t0; long long step = (long long)(1000000.0 / Emu::Get().Fps()); int caught = 0;
         while (now >= next && caught < 2) {
             Emu::Get().HintLate(caught > 0 || (now - next) > step / 2);
+            if (caught == 0 && now - next >= step) Emu::Get().SkipRender();   // frame susulan: tidak akan tampil
             unsigned before = Emu::Get().FrameCount(); long long a = pl->NowUs();
             Emu::Get().RunFrame();
             a = pl->NowUs() - a;
@@ -289,8 +290,9 @@ struct NgbaUi::Impl {
             ++fpsRun; ++caught; next += step;
             if (now - next > 100000) next = now; now = pl->NowUs() - t0;
         }
-        {   // catat FPS ke ngba.log tiap 5 detik (diagnosa performa)
-            static long long at = 0; static unsigned fc0 = 0; static int run = 0; static unsigned jc0 = 0;
+        if (!showLog) { usDraw = usSkip = usShow = 0; nDraw = nSkip = nShow = 0; }
+        else {  // catat FPS ke ngba.log tiap 5 detik; menulis file bisa membuat gambar tersendat sesaat
+            static long long at = 0; static unsigned fc0 = 0; static int run = 0;
             long long t = pl->NowUs(); run += caught;
             if (at == 0 || t - at > 10000000) { at = t; fc0 = Emu::Get().FrameCount(); run = 0; }
             else if (t - at >= 5000000) {
@@ -300,9 +302,10 @@ struct NgbaUi::Impl {
                 pl->Log(m);
                 sprintf(m, "Waktu/frame: digambar %d ms, dilewati %d ms, idle %08x",
                         nDraw ? (int)(usDraw / nDraw / 1000) : 0, nSkip ? (int)(usSkip / nSkip / 1000) : 0, ngba_idle_loop());
-                pl->Log(m); usDraw = usSkip = 0; nDraw = nSkip = 0;
-                if (dynarec) { sprintf(m, "Dynarec native %u ribu instr/dtk", (unsigned)((jit_native_count - jc0) / sec / 1000)); pl->Log(m); }
-                jc0 = jit_native_count; at = t; fc0 = Emu::Get().FrameCount(); run = 0;
+                pl->Log(m);
+                sprintf(m, "Tampil %d fps, %d ms per gambar", (int)(nShow / sec + 0.5), nShow ? (int)(usShow / nShow / 1000) : 0);
+                pl->Log(m); usDraw = usSkip = usShow = 0; nDraw = nSkip = nShow = 0;
+                at = t; fc0 = Emu::Get().FrameCount(); run = 0;
             }
         }
         unsigned fc = Emu::Get().FrameCount();
@@ -312,7 +315,11 @@ struct NgbaUi::Impl {
                 double nowMs = (double)now / 1000.0, period = 1000.0 / fpsLock;
                 if (nowMs + 1.0 < nextDraw) draw = false; else nextDraw = (nowMs - nextDraw > period) ? nowMs + period : nextDraw + period;
             }
-            if (draw) { ++fpsDraw; pl->Invalidate(); }
+            if (draw) {
+                ++fpsDraw;
+                long long a = pl->NowUs(); pl->Present();
+                usShow += pl->NowUs() - a; ++nShow;
+            }
         }
         if (showFps) {
             long long ms = now / 1000;

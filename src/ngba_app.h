@@ -36,6 +36,7 @@ public:
     void Quit();
     void Log(const char* msg);
     void Invalidate();
+    void Present();
     void SetTimer(int ms);
     long long NowUs();
 protected:

@@ -177,6 +177,13 @@ void CNgbaView::Draw(const TRect&) const {
 
 // ---------------- IPlatform ----------------
 void CNgbaView::Invalidate() { iDirty = ETrue; if (iStarted) DrawDeferred(); }
+// Gambar langsung (tidak lewat antrean redraw), supaya tiap frame tampil tepat waktu.
+void CNgbaView::Present() {
+    if (!iStarted) return;
+    iDirty = ETrue;
+    DrawNow();
+    iCoeEnv->WsSession().Flush();
+}
 void CNgbaView::SetTimer(int ms) { if (iTicker) iTicker->Schedule(ms); }
 long long CNgbaView::NowUs() {                        // jam monoton resolusi 1 ms
     TUint32 t = User::NTickCount();

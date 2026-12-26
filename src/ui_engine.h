@@ -26,6 +26,7 @@ public:
     virtual void Quit() = 0;
     virtual void Log(const char* msg) = 0;               // log otomatis ke folder E:/GBA/log
     virtual void Invalidate() = 0;
+    virtual void Present() { Invalidate(); }             // tampilkan frame game saat itu juga
     virtual void SetTimer(int ms) = 0;                   // 0 = hentikan
     virtual long long NowUs() = 0;
 };

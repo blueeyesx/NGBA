@@ -64,6 +64,7 @@ void Emu::ApplySkip() {
     else n = levelToSkip(m_level);
     m_curSkip = n; ngba_set_frameskip(n);
 }
+void Emu::SkipRender() { ngba_skip_once(); }
 void Emu::RunFrame() {
     if (!m_running) return;
     if (m_lock == 0 && m_auto) {

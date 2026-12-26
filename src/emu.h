@@ -22,6 +22,7 @@ public:
     void SetAudioRate(int hz);
     void SetAudioOn(bool on);
     void SetWsola(bool on);
+    void SkipRender();           // frame berikutnya diemulasi tanpa digambar
     void SetVolume(int percent);
     void SetFrameskip(bool autoOn, int level, int fpsLock);
     void HintLate(bool late) { m_late = late; }
