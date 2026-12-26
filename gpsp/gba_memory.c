@@ -2658,6 +2658,11 @@ static u32 evict_gamepak_page(void)
   return ret;
 }
 
+/* NGBA: diisi ngba_glue.c. lazy=1 berarti hasil pemindaian isi ROM sudah tersimpan dari pemuatan sebelumnya. */
+int ngba_rom_lazy = 0;
+u32 ngba_rom_sigs = 0;
+static u32 ngba_pre_next = 0, ngba_pre_end = 0;
+
 u8 *load_gamepak_page(u32 physical_index)
 {
   u32 rom_blocks = gamepak_size >> 15;
@@ -2697,8 +2702,23 @@ u8 *load_gamepak_page(u32 physical_index)
   return swap_location;
 }
 
+/* NGBA: muat satu halaman 32 KB yang belum ada */
+void ngba_preload_one(void)
+{
+  while (ngba_pre_next < ngba_pre_end)
+  {
+    u32 p = ngba_pre_next++;
+    if (!memory_map_read[0x8000000 / (32 * 1024) + p])
+    {
+      load_gamepak_page(p);
+      return;
+    }
+  }
+}
+
 void init_gamepak_buffer(void)
 {
+  ngba_pre_next = ngba_pre_end = 0;
   unsigned i;
   // Try to allocate up to 32 blocks of 1MB each
   gamepak_buffer_count = 0;
@@ -3136,6 +3156,16 @@ static s32 load_gamepak_raw(const char *name)
     map_null(read, 0x8000000, 0xD000000);
     map_rom_open_bus(rom_blocks);
 
+    /* NGBA: sisanya dimuat sedikit-sedikit saat game berjalan (atau langsung saat diminta game) */
+    ngba_pre_next = ngba_pre_end = 0;
+    if (ngba_rom_lazy && ldblks > 1)
+    {
+      u32 cap = 32 * gamepak_buffer_count;
+      ngba_pre_end = gamepak_file_blocks < cap ? gamepak_file_blocks : cap;
+      ngba_pre_next = 32;
+      ldblks = 1;
+    }
+
     // Proceed to read the whole ROM or as much as possible.
     for (i = 0; i < ldblks; i++)
     {
@@ -3291,7 +3321,7 @@ static void detect_backup_subcircuit(const u8 *rom, u32 rom_size)
   }
 
   if (!has_eeprom && !has_sram && !has_flash1m && !has_flash5)
-    file_sigs = rom_scan_signatures_in_memory();
+    file_sigs = ngba_rom_lazy ? ngba_rom_sigs : (ngba_rom_sigs = rom_scan_signatures_in_memory());
 
   if (has_eeprom ||
       (file_sigs & ROM_SIG_EEPROM))
