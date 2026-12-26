@@ -3,7 +3,7 @@ name: Build NGBA SIS (S60v3 FP1 + FP2)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, NGBA-fix-Filter]
     paths:
       - "src/**"
       - "gpsp/**"
