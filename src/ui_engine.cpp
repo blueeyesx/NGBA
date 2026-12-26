@@ -243,7 +243,7 @@ struct NgbaUi::Impl {
                         // but refresh the cached image every second rendered frame.
                         // Always refresh immediately after filter/size changes or first allocation.
                         bool forceRefresh = (fimgEff != eff || fimgTw != tw || fimgTh != th);
-                        if (forceRefresh || ((fc & 1u) == 0u))
+                        if (eff != FLT_FSR1 || forceRefresh || ((fc & 1u) == 0u))
                             fltRun(eff, src, NGBA_W, NGBA_W, NGBA_H, fimg, ow, ow, oh);
                         fimgFc = fc;
                         fimgEff = eff; fimgTw = tw; fimgTh = th;
