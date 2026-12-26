@@ -306,8 +306,6 @@ struct NgbaUi::Impl {
                 sprintf(m, "FPS game %d gambar %d layar %dx%d view %d filter %d", (int)(run / sec + 0.5),
                         (int)((Emu::Get().FrameCount() - fc0) / sec + 0.5), W, H, view, filter);
                 pl->Log(m);
-                sprintf(m, "Tick diag now=%lld next=%lld step=%lld fps=%.2f caught=%d fc=%u", now, next, step, Emu::Get().Fps(), caught, Emu::Get().FrameCount());
-                pl->Log(m);
                 sprintf(m, "Waktu/frame: digambar %d ms, dilewati %d ms, idle %08x",
                         nDraw ? (int)(usDraw / nDraw / 1000) : 0, nSkip ? (int)(usSkip / nSkip / 1000) : 0, ngba_idle_loop());
                 pl->Log(m); usDraw = usSkip = 0; nDraw = nSkip = 0;
