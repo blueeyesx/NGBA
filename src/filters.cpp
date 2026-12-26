@@ -264,8 +264,8 @@ static void fsrEasu(const unsigned short* src, int ss, int sw, int sh,
             else { float inv=1.0f/(float)sqrt(dirR); dirx*=inv; diry*=inv; }
             len *= 0.5f; len *= len;
             float adx=(float)fabs(dirx), ady=(float)fabs(diry);
-            float mx=fsrMax(adx,ady);
-            float stretch=mx>1.0e-6f?(dirx*dirx+diry*diry)/mx:1.0f;
+            float dirMax=fsrMax(adx,ady);
+            float stretch=dirMax>1.0e-6f?(dirx*dirx+diry*diry)/dirMax:1.0f;
             float lenx=1.0f+(stretch-1.0f)*len;
             float leny=1.0f-0.5f*len;
             float lob=0.5f+((0.25f-0.04f)-0.5f)*len;
