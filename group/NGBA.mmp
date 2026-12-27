@@ -54,3 +54,4 @@ LIBRARY         euser.lib apparc.lib cone.lib eikcore.lib eikcoctl.lib avkon.lib
 LIBRARY         bitgdi.lib gdi.lib fbscli.lib efsrv.lib imageconversion.lib mediaclientaudiostream.lib
 LIBRARY         estlib.lib libc.lib libm.lib
 LIBRARY         ws32.lib
+LIBRARY         remconcoreapi.lib remconinterfacebase.lib
