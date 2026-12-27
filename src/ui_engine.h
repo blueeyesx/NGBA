@@ -11,7 +11,9 @@ enum { AL_LEFT = 1, AL_RIGHT = 2, AL_HCENTER = 4, AL_TOP = 8, AL_VCENTER = 32 };
 
 // kode tombol logis (digit/huruf = ASCII besar)
 enum { KC_NONE = 0, KC_UP = 300, KC_DOWN, KC_LEFT, KC_RIGHT, KC_SELECT, KC_SOFTL, KC_SOFTR, KC_BACK, KC_ENTER,
-       KC_SPACE, KC_STAR, KC_HASH, KC_TAB, KC_SHIFT, KC_CTRL, KC_MENU, KC_ESC };
+       KC_SPACE, KC_STAR, KC_HASH, KC_TAB, KC_SHIFT, KC_CTRL, KC_MENU, KC_ESC,
+       KC_CALL, KC_VOLUP, KC_VOLDOWN, KC_PLAY, KC_STOP, KC_NEXT, KC_PREV, KC_FFWD, KC_REW,
+       KC_RAW = 1000 };   // KC_RAW + scancode: tombol lain (mis. kamera)
 
 class IPlatform {
 public:

@@ -23,6 +23,7 @@ public:
     void Start();                                   // setelah AppUi siap
     void Shutdown();
     void HandleScan(TInt aScan, TBool aDown, TBool aRepeat);
+    void MediaKey(int aKey, TBool aDown);
     void OnTick();
     void Pause() { if (iStarted && iUi) iUi->Pause(); }
     // IPlatform
@@ -66,6 +67,8 @@ private:
     long long iUs; TUint32 iLastTick;
 };
 
+class CMediaKeys;
+
 class CNgbaAppUi : public CAknAppUi {
 public:
     void ConstructL();
@@ -77,6 +80,7 @@ public:
     void HandleForegroundEventL(TBool aForeground);
 private:
     CNgbaView* iView;
+    CMediaKeys* iMedia;
 };
 
 class CNgbaDocument : public CAknDocument {

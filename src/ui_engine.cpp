@@ -19,7 +19,7 @@ enum { MODE_LIST = 0, MODE_GAME };
 enum {
     MI_RESUME = 0, MI_SAVE, MI_LOAD, MI_SLOT, MI_CPU, MI_VIDEO, MI_AUDIO, MI_CONTROLS, MI_EXIT,
     MI_VIEW, MI_ORIENT, MI_FILTER, MI_ASKIP, MI_SKIP, MI_FPSLOCK, MI_FPS, MI_BACK, MI_SCANLV,
-    MI_VOLP, MI_VOL, MI_AUDIOON, MI_RATE, MI_KEYS, MI_CLOCK, MI_SKIPBIOS, MI_LOG, MI_KEYRESET, MI_DYNAREC, MI_WSOLA, MI_WRITELOG,
+    MI_VOLP, MI_VOL, MI_AUDIOON, MI_RATE, MI_KEYS, MI_CLOCK, MI_SKIPBIOS, MI_LOG, MI_KEYRESET, MI_DYNAREC, MI_WSOLA, MI_WRITELOG, MI_FLTKEY,
     MI_KEY0 = 100
 };
 
@@ -54,7 +54,13 @@ static void keyName(int k, char* out) {
     case KC_HASH: strcpy(out, "#"); return;        case KC_TAB: strcpy(out, "Tab"); return;
     case KC_SHIFT: strcpy(out, "Shift"); return;   case KC_CTRL: strcpy(out, "Ctrl"); return;
     case KC_SOFTL: strcpy(out, "Soft kiri"); return; case KC_SOFTR: strcpy(out, "Soft kanan"); return;
+    case KC_BACK: strcpy(out, "Clear"); return;  case KC_CALL: strcpy(out, "Call"); return;
+    case KC_VOLUP: strcpy(out, "Vol+"); return;  case KC_VOLDOWN: strcpy(out, "Vol-"); return;
+    case KC_PLAY: strcpy(out, "Play"); return;   case KC_STOP: strcpy(out, "Stop"); return;
+    case KC_NEXT: strcpy(out, "Next"); return;   case KC_PREV: strcpy(out, "Prev"); return;
+    case KC_FFWD: strcpy(out, "Maju"); return;   case KC_REW: strcpy(out, "Mundur"); return;
     }
+    if (k >= KC_RAW) { sprintf(out, "Kode %x", k - KC_RAW); return; }
     if ((k >= '0' && k <= '9') || (k >= 'A' && k <= 'Z')) { out[0] = (char)k; out[1] = 0; return; }
     sprintf(out, "#%x", k);
 }
@@ -63,8 +69,8 @@ static void keyName(int k, char* out) {
 struct NgbaUi::Impl {
     IPlatform* pl; int W, H, mode, orient;
     Game games[MAX_GAMES]; int ngames; float pos, target; char listMsg[96];
-    bool writeLog, showFps, showLog, skipBios, dynarec, audioOn, wsola, autoSkip; int skip, slot, view, vol, rateIdx, filter, fpsLock;
-    int scanLevel;
+    bool fltKey, writeLog, showFps, showLog, skipBios, dynarec, audioOn, wsola, autoSkip; int skip, slot, view, vol, rateIdx, filter, fpsLock;
+    int scanLevel; int softHeld;
     void StepScanLevel(int d) { scanLevel = (scanLevel + (d > 0 ? 1 : 2)) % 3; fltSetScanLevel(scanLevel); fimgEff = -1; DropBack(); }
     int mapKey[MAXMAP], mapId[MAXMAP], nmap;
     long long t0, next; unsigned lastFc; int fpsRun, fpsDraw; long long fpsT; char fpsText[48];
@@ -74,10 +80,10 @@ struct NgbaUi::Impl {
     int items[16], nitems; int rx[16], ry[16], rw[16], rh[16];
 
     Impl(IPlatform* p) : pl(p), W(240), H(160), mode(MODE_LIST), orient(0), ngames(0), pos(0), target(0),
-        writeLog(false), showFps(false), showLog(false), skipBios(true), dynarec(false), audioOn(true), wsola(false), autoSkip(true), skip(1), slot(1), view(0), vol(100),
+        fltKey(false), writeLog(false), showFps(false), showLog(false), skipBios(true), dynarec(false), audioOn(true), wsola(false), autoSkip(true), skip(1), slot(1), view(0), vol(100),
         rateIdx(2), filter(0), fpsLock(0), nmap(0), t0(0), next(0), lastFc(0), fpsRun(0), fpsDraw(0), fpsT(0),
         fimg(0), fimgW(0), fimgH(0), fimgEff(-1), fimgTw(0), fimgTh(0), fimgFc(0), nextDraw(0), keyMask(0), bg(0),
-        scanLevel(1), menuOpen(false), page(0), sel(0), waitAct(-1), nitems(0) {
+        scanLevel(1), softHeld(0), menuOpen(false), page(0), sel(0), waitAct(-1), nitems(0) {
         listMsg[0] = 0; msg[0] = 0; fpsText[0] = 0; DefaultKeys();
     }
     ~Impl() { for (int i = 0; i < ngames; ++i) free(games[i].cover.px); free(fimg); free(bg); }
@@ -112,7 +118,7 @@ struct NgbaUi::Impl {
         nmap = 0; bool haveKeys = false;
         for (char* ln = strtok(b, "\n"); ln; ln = strtok(0, "\n")) {
             char* eq = strchr(ln, '='); if (!eq) continue; *eq = 0; const char* k = ln; const char* v = eq + 1; int iv = atoi(v);
-            if (!strcmp(k, "writelog")) writeLog = iv != 0; else if (!strcmp(k, "showfps")) showFps = iv; else if (!strcmp(k, "showlog")) showLog = iv;
+            if (!strcmp(k, "fltkey")) fltKey = iv != 0; else if (!strcmp(k, "writelog")) writeLog = iv != 0; else if (!strcmp(k, "showfps")) showFps = iv; else if (!strcmp(k, "showlog")) showLog = iv;
             else if (!strcmp(k, "fpslock")) fpsLock = iv; else if (!strcmp(k, "skipbios")) skipBios = iv; else if (!strcmp(k, "dynarec2")) dynarec = iv != 0;
             else if (!strcmp(k, "audio")) audioOn = iv; else if (!strcmp(k, "wsola")) wsola = iv != 0; else if (!strcmp(k, "askip")) autoSkip = iv;
             else if (!strcmp(k, "skip")) skip = iv; else if (!strcmp(k, "slot")) slot = iv; else if (!strcmp(k, "view")) view = iv;
@@ -132,8 +138,8 @@ struct NgbaUi::Impl {
     }
     void SaveSettings() {
         char b[2048]; int n = 0;
-        n += sprintf(b + n, "writelog=%d\nshowfps=%d\nshowlog=%d\nfpslock=%d\nskipbios=%d\naudio=%d\naskip=%d\nskip=%d\nslot=%d\nview=%d\nvol=%d\nrate=%d\nfilter3=%d\nspeed=%d\norient=%d\nscanlv=%d\ndynarec2=%d\n",
-            (int)writeLog, showFps, showLog, fpsLock, skipBios, audioOn, autoSkip, skip, slot, view, vol, rateIdx, filter, Emu::Get().Speed(), orient, scanLevel, (int)dynarec);
+        n += sprintf(b + n, "fltkey=%d\nwritelog=%d\nshowfps=%d\nshowlog=%d\nfpslock=%d\nskipbios=%d\naudio=%d\naskip=%d\nskip=%d\nslot=%d\nview=%d\nvol=%d\nrate=%d\nfilter3=%d\nspeed=%d\norient=%d\nscanlv=%d\ndynarec2=%d\n",
+            (int)fltKey, (int)writeLog, showFps, showLog, fpsLock, skipBios, audioOn, autoSkip, skip, slot, view, vol, rateIdx, filter, Emu::Get().Speed(), orient, scanLevel, (int)dynarec);
         n += sprintf(b + n, "wsola=%d\n", (int)wsola);
         for (int i = 0; i < nmap && n < 1900; ++i) n += sprintf(b + n, "key=%d,%d\n", mapKey[i], mapId[i]);
         pl->SaveBlob("settings.ini", b, n);
@@ -351,7 +357,7 @@ struct NgbaUi::Impl {
         else if (page == 6) { int a[] = { MI_DYNAREC, MI_CLOCK, MI_SKIPBIOS, MI_LOG, MI_WRITELOG, MI_BACK }; for (int i = 0; i < 6; ++i) ids[n++] = a[i]; }
         else if (page == 1) { int a[] = { MI_VIEW, MI_ORIENT, MI_FILTER, MI_SCANLV, MI_ASKIP, MI_SKIP, MI_FPSLOCK, MI_FPS, MI_BACK }; for (int i = 0; i < 9; ++i) ids[n++] = a[i]; }
         else if (page == 2) { int a[] = { MI_VOLP, MI_VOL, MI_AUDIOON, MI_RATE, MI_WSOLA, MI_BACK }; for (int i = 0; i < 6; ++i) ids[n++] = a[i]; }
-        else if (page == 3) { int a[] = { MI_KEYS, MI_BACK }; for (int i = 0; i < 2; ++i) ids[n++] = a[i]; }
+        else if (page == 3) { int a[] = { MI_KEYS, MI_FLTKEY, MI_BACK }; for (int i = 0; i < 3; ++i) ids[n++] = a[i]; }
         else { for (int i = 0; i < NACT; ++i) ids[n++] = MI_KEY0 + i; ids[n++] = MI_KEYRESET; ids[n++] = MI_BACK; }
         nitems = n;
         int cols = (page == 4) ? 2 : 1, rows = (n + cols - 1) / cols;
@@ -394,6 +400,7 @@ struct NgbaUi::Impl {
         case MI_AUDIOON: sprintf(o, "Suara: %s", audioOn ? "ON" : "OFF"); break;
         case MI_RATE: sprintf(o, "Laju suara: %d Hz", RATES[rateIdx]); break;
         case MI_WSOLA: sprintf(o, "WSOLA: %s", wsola ? "ON" : "OFF"); break;
+        case MI_FLTKEY: sprintf(o, "Tombol Filter #/J: %s", fltKey ? "ON" : "OFF"); break;
         case MI_KEYS: strcpy(o, "Atur tombol fisik  >"); break;
         case MI_DYNAREC: sprintf(o, "Dynarec uji: %s", dynarec ? "ON" : "OFF"); break;
         case MI_CLOCK: sprintf(o, "Kecepatan emulasi: %d%%", e.Speed()); break;
@@ -421,7 +428,7 @@ struct NgbaUi::Impl {
         case MI_LOAD: if (e.LoadState(slot)) { CloseMenu(); } else sprintf(msg, "Slot %d kosong / gagal dimuat", slot); pl->Invalidate(); return;
         case MI_SLOT: slot = slot % 5 + 1; msg[0] = 0; break;
         case MI_CPU: GoPage(6, 0); return; case MI_VIDEO: GoPage(1, 0); return; case MI_AUDIO: GoPage(2, 0); return;
-        case MI_CONTROLS: GoPage(3, 0); return; case MI_KEYS: GoPage(4, 0); return; case MI_BACK: BackPage(); return;
+        case MI_CONTROLS: GoPage(3, 0); return; case MI_FLTKEY: fltKey = !fltKey; break; case MI_KEYS: GoPage(4, 0); return; case MI_BACK: BackPage(); return;
         case MI_KEYRESET: DefaultKeys(); SaveSettings(); strcpy(msg, "Tombol dikembalikan ke default"); pl->Invalidate(); return;
         case MI_VIEW: view = (view == 0) ? 5 : (view == 5 ? 3 : (view == 3 ? 4 : 0)); break;
         case MI_ORIENT: StepOrient(1); break;
@@ -475,7 +482,7 @@ struct NgbaUi::Impl {
         bool reserved = (k == KC_BACK || k == KC_ESC || k == KC_MENU || k == KC_SOFTL || k == KC_SOFTR);
         if (waitAct >= 0) {
             if (repeat) return;
-            if (reserved) { waitAct = -1; strcpy(msg, "Dibatalkan"); }
+            if (k == KC_MENU || k == KC_ESC) { waitAct = -1; strcpy(msg, "Dibatalkan"); }
             else { int a = waitAct; BindKey(a, k); waitAct = -1; char nm[16]; keyName(k, nm); sprintf(msg, "%s = %s", ACTS[a].name, nm); }
             pl->Invalidate(); return;
         }
@@ -506,7 +513,7 @@ struct NgbaUi::Impl {
         }
         char note[128]; bool isMsg = msg[0] != 0; note[0] = 0;
         if (isMsg) strcpy(note, msg);
-        else if (waitAct >= 0) sprintf(note, "Tekan tombol untuk %s (soft key = batal)", ACTS[waitAct].name);
+        else if (waitAct >= 0) sprintf(note, "Tekan tombol untuk %s (tombol apa saja)", ACTS[waitAct].name);
         else if (page == 1) { int cid = (sel >= 0 && sel < nitems) ? items[sel] : -1;
             strcpy(note, cid == MI_FILTER ? "Kiri/kanan = ganti filter. Scale2x/3x berat" : cid == MI_SCANLV ? "Hanya berlaku untuk Scanlines dan Scanlines Vivid" : cid == MI_ORIENT ? "Kiri/kanan = ganti orientasi layar" : cid == MI_FPSLOCK ? "Hemat CPU di 60/30/20/15/10; lainnya hanya batasi tampilan" : ""); }
         else if (page == 4) strcpy(note, "Pilih aksi, lalu tekan tombol fisik");
@@ -557,8 +564,18 @@ void NgbaUi::Key(int code, bool down, bool repeat) {
     int k = d->SwapDir(code);
     if (d->mode == MODE_LIST) { d->ListKey(k, down, repeat); return; }
     if (d->menuOpen) { d->MenuKey(k, down, repeat); return; }
-    bool reserved = (code == KC_BACK || code == KC_ESC || code == KC_MENU || code == KC_SOFTL || code == KC_SOFTR);
+    if (code == KC_SOFTL || code == KC_SOFTR) {       // kedua soft key sekaligus = selalu buka menu
+        const int bit = code == KC_SOFTL ? 1 : 2;
+        d->softHeld = down ? (d->softHeld | bit) : (d->softHeld & ~bit);
+        if (d->softHeld == 3) { d->softHeld = 0; d->OpenMenu(); return; }
+    }
+    const bool mapped = d->KeyToId(k) >= 0;             // Clear/soft key yang dipasang tidak membuka menu
+    bool reserved = code == KC_ESC || code == KC_MENU || (!mapped && (code == KC_BACK || code == KC_SOFTL || code == KC_SOFTR));
     if (reserved) { if (down && !repeat) d->OpenMenu(); return; }
+    if (d->fltKey && (code == KC_HASH || code == 'J')) {          // ganti filter saat bermain
+        if (down && !repeat) { d->filter = (d->filter + 1) % FLT_COUNT; d->fimgEff = -1; d->SaveSettings(); }
+        return;
+    }
     int id = d->KeyToId(k);
     if (id < 0 || id > 11) return;
     if (repeat) return;

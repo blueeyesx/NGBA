@@ -96,7 +96,7 @@ int ngba_load(const char* romPath, const char* biosPath, const char* saveDir, in
 	fseek(f, 0, SEEK_END); sz = ftell(f); fclose(f);
 	if (sz < 0xC0 || sz > 0x2000000) { setErr("ukuran ROM tidak valid"); return 2; }
 
-	ngba_trace("Build gpSP r18 (filter FSR1 Cepat)");
+	ngba_trace("Build gpSP r20 (semua tombol bisa dipetakan)");
 	ngba_trace("L2 siapkan memori gpSP");
 	dynarec_enable = 0;
 	init_gamepak_buffer();

@@ -7,6 +7,9 @@
 #include <eikappui.h>
 #include <e32keys.h>
 #include <e32std.h>
+#include <remconcoreapitarget.h>
+#include <remconcoreapitargetobserver.h>
+#include <remconinterfaceselector.h>
 #include <imageconversion.h>
 #include <stdlib.h>
 #include <string.h>
@@ -442,6 +445,7 @@ int CNgbaView::ScanGames(Game* out, int max) {
 // ---------------- tombol ----------------
 int CNgbaView::TranslateScan(TInt s) {
     if ((s >= '0' && s <= '9') || (s >= 'A' && s <= 'Z')) return s;
+    if (s == '*') return KC_STAR;
     switch (s) {
     case EStdKeyUpArrow: return KC_UP;       case EStdKeyDownArrow: return KC_DOWN;
     case EStdKeyLeftArrow: return KC_LEFT;   case EStdKeyRightArrow: return KC_RIGHT;
@@ -452,8 +456,10 @@ int CNgbaView::TranslateScan(TInt s) {
     case EStdKeyHash: return KC_HASH;        case EStdKeyTab: return KC_TAB;
     case EStdKeyLeftShift: case EStdKeyRightShift: return KC_SHIFT;
     case EStdKeyMenu: return KC_MENU;
+    case EStdKeyYes: return KC_CALL;
+    case EStdKeyNo: case EStdKeyApplication0: return KC_NONE;   // tombol merah & menu milik sistem
     }
-    return KC_NONE;
+    return s > 0 ? KC_RAW + s : KC_NONE;
 }
 
 void CNgbaView::HandleScan(TInt aScan, TBool aDown, TBool aRepeat) {
@@ -461,6 +467,45 @@ void CNgbaView::HandleScan(TInt aScan, TBool aDown, TBool aRepeat) {
     int k = TranslateScan(aScan); if (k == KC_NONE) return;
     iUi->Key(k, aDown, aRepeat);
 }
+
+void CNgbaView::MediaKey(int aKey, TBool aDown) { if (iStarted) iUi->Key(aKey, aDown, EFalse); }
+
+// ---------------- tombol Media & Volume (lewat RemCon, bukan key event) ----------------
+class CMediaKeys : public CBase, public MRemConCoreApiTargetObserver {
+public:
+    static CMediaKeys* NewL(CNgbaView* aView) {
+        CMediaKeys* s = new (ELeave) CMediaKeys(aView); CleanupStack::PushL(s);
+        s->iRelease = CPeriodic::NewL(CActive::EPriorityStandard);
+        s->iSelector = CRemConInterfaceSelector::NewL();
+        CRemConCoreApiTarget::NewL(*s->iSelector, *s);     // dimiliki oleh selector
+        s->iSelector->OpenTargetL();
+        CleanupStack::Pop(s); return s;
+    }
+    ~CMediaKeys() { if (iRelease) iRelease->Cancel(); delete iRelease; delete iSelector; }
+    void MrccatoCommand(TRemConCoreApiOperationId aOp, TRemConCoreApiButtonAction aAct) {
+        int k = 0;
+        switch (aOp) {
+        case ERemConCoreApiVolumeUp: k = KC_VOLUP; break;
+        case ERemConCoreApiVolumeDown: k = KC_VOLDOWN; break;
+        case ERemConCoreApiPausePlayFunction: case ERemConCoreApiPlay: case ERemConCoreApiPause: k = KC_PLAY; break;
+        case ERemConCoreApiStop: k = KC_STOP; break;
+        case ERemConCoreApiForward: k = KC_NEXT; break;
+        case ERemConCoreApiBackward: k = KC_PREV; break;
+        case ERemConCoreApiFastForward: k = KC_FFWD; break;
+        case ERemConCoreApiRewind: k = KC_REW; break;
+        default: return;
+        }
+        if (aAct == ERemConCoreApiButtonRelease) { iView->MediaKey(k, EFalse); return; }
+        Up();                                    // lepaskan klik sebelumnya
+        iView->MediaKey(k, ETrue);
+        if (aAct == ERemConCoreApiButtonClick) { iHeld = k; iRelease->Start(100000, 100000, TCallBack(Tick, this)); }
+    }
+private:
+    CMediaKeys(CNgbaView* aView) : iView(aView), iHeld(0) {}
+    static TInt Tick(TAny* p) { static_cast<CMediaKeys*>(p)->Up(); return 0; }
+    void Up() { iRelease->Cancel(); if (iHeld) { iView->MediaKey(iHeld, EFalse); iHeld = 0; } }
+    CNgbaView* iView; CRemConInterfaceSelector* iSelector; CPeriodic* iRelease; int iHeld;
+};
 
 // ---------------- AppUi ----------------
 void CNgbaAppUi::ConstructL() {
@@ -473,9 +518,12 @@ void CNgbaAppUi::ConstructL() {
     BootLog("4 View dibuat");
     AddToStackL(iView);
     iView->Start();
+    TRAPD(mediaErr, iMedia = CMediaKeys::NewL(iView));   // gagal = tombol media saja yang tidak aktif
+    (void)mediaErr;
 }
 
 CNgbaAppUi::~CNgbaAppUi() {
+    delete iMedia;
     if (iView) { iView->Shutdown(); RemoveFromStack(iView); delete iView; }
 }
 
