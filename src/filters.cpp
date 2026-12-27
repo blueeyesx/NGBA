@@ -1,9 +1,10 @@
 #include "filters.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char* NAMES[FLT_COUNT] = { "Nearest-neighbor", "Bilinear (halus, lambat)", "Scanlines", "Scanlines Vivid", "Vivid",
-                                         "GBA Color", "Grayscale", "Scale2x (Cepat)", "Scale3x (Cepat)", "Scale2x", "Scale3x" };
+                                         "GBA Color", "Grayscale", "Scale2x (Cepat)", "Scale3x (Cepat)", "Scale2x", "Scale3x", "FSR1 Ringan" };
 const char* fltName(int f) { return (f >= 0 && f < FLT_COUNT) ? NAMES[f] : "?"; }
 
 int fltPlan(int f, int sw, int sh, int tw, int th, int* ow, int* oh) {
@@ -14,6 +15,8 @@ int fltPlan(int f, int sw, int sh, int tw, int th, int* ow, int* oh) {
     case FLT_SCALE2X: case FLT_SCALE3X:
         *ow = tw; *oh = th; return f;
     case FLT_SCALE2X_HQ: case FLT_SCALE3X_HQ:
+        *ow = tw; *oh = th; return f;
+    case FLT_FSR1:
         *ow = tw; *oh = th; return f;
     case FLT_VIVID: case FLT_GBACOLOR: case FLT_GRAY: return f;
     default: return (f == FLT_BILINEAR) ? FLT_BILINEAR : FLT_NONE;   // NEAREST = diperbesar Qt dengan penghalusan
@@ -244,6 +247,77 @@ static void runScaleHQ(int n, const unsigned short* src, int ss, int sw, int sh,
     }
 }
 
+// ---- FSR1 Ringan: adaptasi bilangan bulat untuk CPU ARM11 ----
+// Tahap 1 (pengganti EASU): pembesaran yang mengikuti arah tepi. Tahap 2: penajaman RCAS (luma).
+// Diadaptasi dari AMD FidelityFX Super Resolution 1.0 (lisensi MIT, (c) 2021 Advanced Micro Devices, Inc.).
+static inline int lum565(unsigned p) { return (int)(((p >> 8) & 0xF8) + ((p >> 3) & 0xFC) * 2 + ((p << 3) & 0xF8)) >> 2; }
+static inline unsigned spread565(unsigned p) { return (p | (p << 16)) & 0x07E0F81Fu; }
+static inline int clampTo(int v, int hi) { return v < 0 ? 0 : (v > hi ? hi : v); }
+
+static void runFsr(const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds, int ow, int oh) {
+    static unsigned short* up = 0; static int cap = 0;
+    if (ow * oh > cap) { free(up); up = (unsigned short*)malloc((size_t)ow * oh * 2); cap = up ? ow * oh : 0; }
+    if (!up) return;
+    const int stepX = (sw << 16) / ow, stepY = (sh << 16) / oh;
+    int sy = (stepY >> 1) - 32768;
+    for (int y = 0; y < oh; ++y, sy += stepY) {
+        const int cy = sy < 0 ? 0 : sy, y0 = cy >> 16, wy = (cy >> 11) & 31;
+        const unsigned short* r0 = src + y0 * ss; const unsigned short* r1 = y0 + 1 < sh ? r0 + ss : r0;
+        unsigned short* d = up + y * ow;
+        int sx = (stepX >> 1) - 32768;
+        for (int x = 0; x < ow; ++x, sx += stepX) {
+            const int cx = sx < 0 ? 0 : sx, x0 = cx >> 16, x1 = x0 + 1 < sw ? x0 + 1 : x0; int wx = (cx >> 11) & 31;
+            const unsigned a = r0[x0], b = r0[x1], c = r1[x0], e = r1[x1];
+            if (a == b && a == c && a == e) { d[x] = (unsigned short)a; continue; }   // area rata
+            const int ad = abs(lum565(a) - lum565(e)), bc = abs(lum565(b) - lum565(c));
+            unsigned m;
+            if (ad * 2 < bc) {          // tepi searah a-e: interpolasi segitiga sepanjang diagonal itu
+                if (wx >= wy) m = spread565(a) * (32 - wx) + spread565(b) * (wx - wy) + spread565(e) * wy;
+                else          m = spread565(a) * (32 - wy) + spread565(c) * (wy - wx) + spread565(e) * wx;
+                m >>= 5;
+            } else if (bc * 2 < ad) {   // tepi searah b-c
+                if (wx + wy <= 32) m = spread565(a) * (32 - wx - wy) + spread565(b) * wx + spread565(c) * wy;
+                else               m = spread565(e) * (wx + wy - 32) + spread565(b) * (32 - wy) + spread565(c) * (32 - wx);
+                m >>= 5;
+            } else {                    // tanpa arah jelas: bilinear
+                const unsigned t = ((spread565(a) * (32 - wx) + spread565(b) * wx) >> 5) & 0x07E0F81Fu;
+                const unsigned u = ((spread565(c) * (32 - wx) + spread565(e) * wx) >> 5) & 0x07E0F81Fu;
+                m = (t * (32 - wy) + u * wy) >> 5;
+            }
+            m &= 0x07E0F81Fu;
+            d[x] = (unsigned short)(m | (m >> 16));
+        }
+    }
+    static int inv[256], rec[49]; static bool ready = false;   // tabel pengganti pembagian
+    if (!ready) {
+        for (int i = 0; i < 256; ++i) inv[i] = i ? 16384 / i : 16384;
+        for (int l = 0; l <= 48; ++l) rec[l] = 65536 / (256 - 4 * l);
+        ready = true;
+    }
+    for (int y = 0; y < oh; ++y) {
+        const unsigned short* m = up + y * ow;
+        const unsigned short* n = y ? m - ow : m; const unsigned short* s = y + 1 < oh ? m + ow : m;
+        unsigned short* d = dst + y * ds;
+        for (int x = 0; x < ow; ++x) {
+            const unsigned e = m[x], b = n[x], h = s[x], l = m[x ? x - 1 : 0], r = m[x + 1 < ow ? x + 1 : x];
+            if (e == b && e == h && e == l && e == r) { d[x] = (unsigned short)e; continue; }
+            const int yb = lum565(b), yh = lum565(h), yl = lum565(l), yr = lum565(r);
+            int mn = yb, mx = yb;
+            if (yh < mn) mn = yh; if (yh > mx) mx = yh;
+            if (yl < mn) mn = yl; if (yl > mx) mx = yl;
+            if (yr < mn) mn = yr; if (yr > mx) mx = yr;
+            int lo = (mn * inv[mx]) >> 8, hi = ((255 - mx) * inv[255 - mn]) >> 8;   // Q8, batas RCAS
+            int k = lo < hi ? lo : hi; if (k > 48) k = 48;                          // 48/256 = 0,1875
+            k = (k * 7) >> 3;                                                       // kekuatan tajam
+            const int rc = rec[k];
+            int R = (((int)(e >> 11) << 8) - k * (int)((b >> 11) + (h >> 11) + (l >> 11) + (r >> 11))) * rc >> 16;
+            int G = (((int)((e >> 5) & 63) << 8) - k * (int)(((b >> 5) & 63) + ((h >> 5) & 63) + ((l >> 5) & 63) + ((r >> 5) & 63))) * rc >> 16;
+            int B = (((int)(e & 31) << 8) - k * (int)((b & 31) + (h & 31) + (l & 31) + (r & 31))) * rc >> 16;
+            d[x] = (unsigned short)((clampTo(R, 31) << 11) | (clampTo(G, 63) << 5) | clampTo(B, 31));
+        }
+    }
+}
+
 void fltRun(int eff, const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds, int ow, int oh) {
     if (eff != FLT_SCALE2X_HQ && eff != FLT_SCALE3X_HQ) g_prevDst = 0;   // buffer dipakai filter lain
     switch (eff) {
@@ -256,6 +330,7 @@ void fltRun(int eff, const unsigned short* src, int ss, int sw, int sh, unsigned
     case FLT_SCALE3X:    runScaleN(3, src, ss, sw, sh, dst, ds, ow, oh); break;
     case FLT_SCALE2X_HQ: runScaleHQ(2, src, ss, sw, sh, dst, ds, ow, oh); break;
     case FLT_SCALE3X_HQ: runScaleHQ(3, src, ss, sw, sh, dst, ds, ow, oh); break;
+    case FLT_FSR1:       runFsr(src, ss, sw, sh, dst, ds, ow, oh); break;
     default: break;
     }
 }
