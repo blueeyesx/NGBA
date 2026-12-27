@@ -4,7 +4,7 @@
 #include <string.h>
 
 static const char* NAMES[FLT_COUNT] = { "Nearest-neighbor", "Bilinear (halus, lambat)", "Scanlines", "Scanlines Vivid", "Vivid",
-                                         "GBA Color", "Grayscale", "Scale2x (Cepat)", "Scale3x (Cepat)", "Scale2x", "Scale3x", "FSR1 Ringan" };
+                                         "GBA Color", "Grayscale", "Scale2x (Cepat)", "Scale3x (Cepat)", "Scale2x", "Scale3x", "FSR1 Ringan", "Tajam Halus" };
 const char* fltName(int f) { return (f >= 0 && f < FLT_COUNT) ? NAMES[f] : "?"; }
 
 int fltPlan(int f, int sw, int sh, int tw, int th, int* ow, int* oh) {
@@ -16,7 +16,7 @@ int fltPlan(int f, int sw, int sh, int tw, int th, int* ow, int* oh) {
         *ow = tw; *oh = th; return f;
     case FLT_SCALE2X_HQ: case FLT_SCALE3X_HQ:
         *ow = tw; *oh = th; return f;
-    case FLT_FSR1:
+    case FLT_FSR1: case FLT_SHARP:
         *ow = tw; *oh = th; return f;
     case FLT_VIVID: case FLT_GBACOLOR: case FLT_GRAY: return f;
     default: return (f == FLT_BILINEAR) ? FLT_BILINEAR : FLT_NONE;   // NEAREST = diperbesar Qt dengan penghalusan
@@ -334,6 +334,40 @@ static void runFsr(const unsigned short* src, int ss, int sw, int sh, unsigned s
     }
 }
 
+// ---- Tajam Halus: "sharp bilinear" + perbaikan diagonal; hanya operasi bit, tanpa perkalian ----
+static inline unsigned short avg565(unsigned a, unsigned b) { return (unsigned short)((a & b) + (((a ^ b) & 0xF7DE) >> 1)); }
+// Posisi sumber untuk piksel keluaran i: indeks (hi 14 bit) + bobot 0 = kiri, 1 = tengah, 2 = kanan.
+static inline int sharpPos(int i, int step, int n) {
+    int p = i * step + (step >> 1) - 32768; if (p < 0) p = 0;
+    int x = p >> 16; const int fr = p & 0xFFFF;
+    int w = fr < 16384 ? 0 : (fr <= 49152 ? 1 : 2);
+    if (x >= n - 1) { x = n - 1; w = 0; }
+    if (w == 2) { ++x; w = 0; }
+    return (x << 2) | w;
+}
+static void runSharp(const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds, int ow, int oh) {
+    static int col[800]; static int cw = 0, csw = 0;
+    if (ow > 800) return;
+    if (cw != ow || csw != sw) { for (int x = 0; x < ow; ++x) col[x] = sharpPos(x, (sw << 16) / ow, sw); cw = ow; csw = sw; }
+    const int stepY = (sh << 16) / oh;
+    for (int y = 0; y < oh; ++y) {
+        const int row = sharpPos(y, stepY, sh), wy = row & 3;
+        const unsigned short* r0 = src + (row >> 2) * ss; const unsigned short* r1 = wy ? r0 + ss : r0;
+        unsigned short* d = dst + y * ds;
+        for (int x = 0; x < ow; ++x) {
+            const int c = col[x], x0 = c >> 2, wx = c & 3;
+            const unsigned a = r0[x0];
+            if (!wx) { d[x] = wy ? avg565(a, r1[x0]) : (unsigned short)a; continue; }
+            const unsigned b = r0[x0 + 1];
+            if (!wy) { d[x] = avg565(a, b); continue; }
+            const unsigned lc = r1[x0], e = r1[x0 + 1];
+            if (a == e && lc != b) d[x] = (unsigned short)a;          // garis diagonal tetap tegas
+            else if (lc == b && a != e) d[x] = (unsigned short)b;
+            else d[x] = avg565(avg565(a, b), avg565(lc, e));
+        }
+    }
+}
+
 void fltRun(int eff, const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds, int ow, int oh) {
     if (eff != FLT_SCALE2X_HQ && eff != FLT_SCALE3X_HQ) g_prevDst = 0;   // buffer dipakai filter lain
     if (eff != FLT_FSR1) g_fsrDst = 0;
@@ -348,6 +382,7 @@ void fltRun(int eff, const unsigned short* src, int ss, int sw, int sh, unsigned
     case FLT_SCALE2X_HQ: runScaleHQ(2, src, ss, sw, sh, dst, ds, ow, oh); break;
     case FLT_SCALE3X_HQ: runScaleHQ(3, src, ss, sw, sh, dst, ds, ow, oh); break;
     case FLT_FSR1:       runFsr(src, ss, sw, sh, dst, ds, ow, oh); break;
+    case FLT_SHARP:      runSharp(src, ss, sw, sh, dst, ds, ow, oh); break;
     default: break;
     }
 }
