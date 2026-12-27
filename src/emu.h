@@ -22,6 +22,7 @@ public:
     void SetAudioRate(int hz);
     void SetAudioOn(bool on);
     void SetWsola(bool on);
+    void SetDiag(bool on) { m_diag = on; }   // catatan berkala ke ngba.log
     void SkipRender();           // frame berikutnya diemulasi tanpa digambar
     void SetVolume(int percent);
     void SetFrameskip(bool autoOn, int level, int fpsLock);
@@ -36,6 +37,6 @@ private:
     Emu();
     void ApplySkip();
     bool m_running; char m_err[160]; char m_rom[300]; char m_saveDir[300];
-    int m_speed, m_rate, m_volume, m_level, m_lock, m_curSkip, m_boost, m_score; bool m_auto, m_late, m_wsola, m_audioOn, m_skipBios, m_dynarec;
+    int m_speed, m_rate, m_volume, m_level, m_lock, m_curSkip, m_boost, m_score; bool m_auto, m_late, m_wsola, m_audioOn, m_skipBios, m_dynarec, m_diag;
 };
 #endif

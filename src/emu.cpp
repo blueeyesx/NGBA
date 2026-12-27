@@ -7,7 +7,7 @@
 
 Emu& Emu::Get() { static Emu* e = 0; if (!e) e = new Emu; return *e; }   // pointer statis: tanpa guard objek statis (aman di Symbian)
 Emu::Emu() : m_running(false), m_speed(100), m_rate(32000), m_volume(100), m_level(0), m_lock(0), m_curSkip(0), m_boost(0), m_score(0),
-    m_auto(true), m_late(false), m_wsola(false), m_audioOn(true), m_skipBios(true), m_dynarec(false) { m_err[0] = 0; m_rom[0] = 0; m_saveDir[0] = 0; }
+    m_auto(true), m_late(false), m_wsola(false), m_audioOn(true), m_skipBios(true), m_dynarec(false), m_diag(false) { m_err[0] = 0; m_rom[0] = 0; m_saveDir[0] = 0; }
 
 static void copyStr(char* d, const char* s, int cap) { strncpy(d, s, cap - 1); d[cap - 1] = 0; }
 
@@ -111,7 +111,7 @@ int Emu::PullAudio(short* out, int frames) {
     if (m_running && m_audioOn && m_wsola) {
         got = wsola_process(out, frames, m_rate);
         {   static int fed = 0; fed += frames;            // catat tiap +-5 detik
-            if (fed >= m_rate * 5) { char m[128]; fed = 0; wsola_stats(m, m_rate); ngba_trace(m); }
+            if (fed >= m_rate * 5) { char m[128]; fed = 0; wsola_stats(m, m_rate); if (m_diag) ngba_trace(m); }   // menulis file di callback audio = tersendat
         }
         ApplyVolume(out, got);
         if (got > 0) { lastL = out[got * 2 - 2]; lastR = out[got * 2 - 1]; }

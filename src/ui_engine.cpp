@@ -281,11 +281,12 @@ struct NgbaUi::Impl {
     }
     void GameTick() {
         if (menuOpen || !Emu::Get().Running()) { pl->SetTimer(0); return; }
+        Emu::Get().SetDiag(showLog);
         static long long usDraw = 0, usSkip = 0; static int nDraw = 0, nSkip = 0;
         static long long usShow = 0; static int nShow = 0;
         long long now = pl->NowUs() - t0; long long step = (long long)(1000000.0 / Emu::Get().Fps()); int caught = 0;
         while (now >= next && caught < 2) {
-            Emu::Get().HintLate((now - next) > step);
+            Emu::Get().HintLate((now - next) > 3 * step);   // frameskip tetap hanya bila sangat tertinggal
             if (caught == 0 && now - next >= step) Emu::Get().SkipRender();   // frame susulan: tidak akan tampil
             unsigned before = Emu::Get().FrameCount(); long long a = pl->NowUs();
             Emu::Get().RunFrame();
@@ -293,6 +294,7 @@ struct NgbaUi::Impl {
             if (Emu::Get().FrameCount() != before) { usDraw += a; ++nDraw; } else { usSkip += a; ++nSkip; }
             ++fpsRun; ++caught; next += step;
             if (now - next > 100000) next = now; now = pl->NowUs() - t0;
+            if (Emu::Get().FrameCount() != before) break;   // tampilkan dulu; jangan timpa gambar yang belum tampil
         }
         if (!showLog) { usDraw = usSkip = usShow = 0; nDraw = nSkip = nShow = 0; }
         else {  // catat FPS ke ngba.log tiap 5 detik; menulis file bisa membuat gambar tersendat sesaat
