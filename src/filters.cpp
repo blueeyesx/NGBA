@@ -4,7 +4,7 @@
 #include <string.h>
 
 static const char* NAMES[FLT_COUNT] = { "Nearest-neighbor", "Bilinear (halus, lambat)", "Scanlines", "Scanlines Vivid", "Vivid",
-                                         "GBA Color", "Grayscale", "Scale2x (Cepat)", "Scale3x (Cepat)", "Scale2x", "Scale3x", "FSR1 Ringan", "Tajam Halus" };
+                                         "GBA Color", "Grayscale", "Scale2x (Cepat)", "Scale3x (Cepat)", "Scale2x", "Scale3x", "FSR1 Ringan", "Tajam Halus", "FSR1 Cepat" };
 const char* fltName(int f) { return (f >= 0 && f < FLT_COUNT) ? NAMES[f] : "?"; }
 
 int fltPlan(int f, int sw, int sh, int tw, int th, int* ow, int* oh) {
@@ -16,7 +16,7 @@ int fltPlan(int f, int sw, int sh, int tw, int th, int* ow, int* oh) {
         *ow = tw; *oh = th; return f;
     case FLT_SCALE2X_HQ: case FLT_SCALE3X_HQ:
         *ow = tw; *oh = th; return f;
-    case FLT_FSR1: case FLT_SHARP:
+    case FLT_FSR1: case FLT_SHARP: case FLT_FSRFAST:
         *ow = tw; *oh = th; return f;
     case FLT_VIVID: case FLT_GBACOLOR: case FLT_GRAY: return f;
     default: return (f == FLT_BILINEAR) ? FLT_BILINEAR : FLT_NONE;   // NEAREST = diperbesar Qt dengan penghalusan
@@ -368,9 +368,92 @@ static void runSharp(const unsigned short* src, int ss, int sw, int sh, unsigned
     }
 }
 
+// ---- FSR1 Cepat: tajamkan dulu di ukuran asli (separuh piksel), lalu besarkan mengikuti tepi ----
+static unsigned short* g_fastDst = 0;
+static void runFsrFast(const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds, int ow, int oh) {
+    static unsigned short prev[240 * 160], sharp[240 * 160];
+    static unsigned char lum[240 * 160], srcNew[160], shNew[160], xw[800];
+    static unsigned short xi[800];
+    static int inv[256], rec[49]; static bool ready = false;
+    static int pw = 0, ph = 0, psw = 0;
+    if (sw > 240 || sh > 160 || ow > 800) return;
+    if (!ready) {
+        for (int i = 0; i < 256; ++i) inv[i] = i ? 16384 / i : 16384;
+        for (int l = 0; l <= 48; ++l) rec[l] = 65536 / (256 - 4 * l);
+        ready = true;
+    }
+    const bool all = g_fastDst != dst || pw != ow || ph != oh || psw != sw;
+    if (all) {
+        for (int x = 0, sx = (sw << 15) / ow - 32768; x < ow; ++x, sx += (sw << 16) / ow) {
+            const int c = sx < 0 ? 0 : sx; xi[x] = (unsigned short)(c >> 16); xw[x] = (c >> 11) & 31;
+        }
+        g_fastDst = dst; pw = ow; ph = oh; psw = sw;
+    }
+    for (int y = 0; y < sh; ++y) {
+        const unsigned short* row = src + y * ss;
+        srcNew[y] = all || memcmp(prev + y * sw, row, sw * 2) != 0;
+        if (srcNew[y]) memcpy(prev + y * sw, row, sw * 2);
+    }
+    for (int y = 0; y < sh; ++y) {          // tahap 1: RCAS pada 240x160
+        shNew[y] = srcNew[y] || (y && srcNew[y - 1]) || (y + 1 < sh && srcNew[y + 1]);
+        if (!shNew[y]) continue;
+        const unsigned short* m = prev + y * sw;
+        const unsigned short* n = y ? m - sw : m; const unsigned short* s = y + 1 < sh ? m + sw : m;
+        for (int x = 0; x < sw; ++x) {
+            const unsigned e = m[x], b = n[x], h = s[x], l = m[x ? x - 1 : 0], r = m[x + 1 < sw ? x + 1 : x];
+            unsigned v = e;
+            if (!(e == b && e == h && e == l && e == r)) {
+                const int yb = lum565(b), yh = lum565(h), yl = lum565(l), yr = lum565(r);
+                int mn = yb, mx = yb;
+                if (yh < mn) mn = yh; if (yh > mx) mx = yh;
+                if (yl < mn) mn = yl; if (yl > mx) mx = yl;
+                if (yr < mn) mn = yr; if (yr > mx) mx = yr;
+                int lo = (mn * inv[mx]) >> 8, hi = ((255 - mx) * inv[255 - mn]) >> 8;
+                int k = lo < hi ? lo : hi; if (k > 48) k = 48;
+                k = (k * 5) >> 3;           // sedikit lebih lembut: diterapkan sebelum pembesaran
+                const int rc = rec[k];
+                int R = (((int)(e >> 11) << 8) - k * (int)((b >> 11) + (h >> 11) + (l >> 11) + (r >> 11))) * rc >> 16;
+                int G = (((int)((e >> 5) & 63) << 8) - k * (int)(((b >> 5) & 63) + ((h >> 5) & 63) + ((l >> 5) & 63) + ((r >> 5) & 63))) * rc >> 16;
+                int B = (((int)(e & 31) << 8) - k * (int)((b & 31) + (h & 31) + (l & 31) + (r & 31))) * rc >> 16;
+                v = (clampTo(R, 31) << 11) | (clampTo(G, 63) << 5) | clampTo(B, 31);
+            }
+            sharp[y * sw + x] = (unsigned short)v; lum[y * sw + x] = (unsigned char)lum565(v);
+        }
+    }
+    const int stepY = (sh << 16) / oh;      // tahap 2: pembesaran mengikuti tepi
+    int sy = (stepY >> 1) - 32768;
+    for (int y = 0; y < oh; ++y, sy += stepY) {
+        const int cy = sy < 0 ? 0 : sy, y0 = cy >> 16, y1 = y0 + 1 < sh ? y0 + 1 : y0, wy = (cy >> 11) & 31;
+        if (!shNew[y0] && !shNew[y1]) continue;
+        const int o0 = y0 * sw, o1 = y1 * sw;
+        unsigned short* d = dst + y * ds;
+        for (int x = 0; x < ow; ++x) {
+            const int x0 = xi[x], x1 = x0 + 1 < sw ? x0 + 1 : x0, wx = xw[x];
+            const unsigned a = sharp[o0 + x0], b = sharp[o0 + x1], c = sharp[o1 + x0], e = sharp[o1 + x1];
+            if (a == b && a == c && a == e) { d[x] = (unsigned short)a; continue; }
+            const int ad = abs(lum[o0 + x0] - lum[o1 + x1]), bc = abs(lum[o0 + x1] - lum[o1 + x0]);
+            unsigned m;
+            if (ad * 2 < bc) {
+                if (wx >= wy) m = spread565(a) * (32 - wx) + spread565(b) * (wx - wy) + spread565(e) * wy;
+                else          m = spread565(a) * (32 - wy) + spread565(c) * (wy - wx) + spread565(e) * wx;
+            } else if (bc * 2 < ad) {
+                if (wx + wy <= 32) m = spread565(a) * (32 - wx - wy) + spread565(b) * wx + spread565(c) * wy;
+                else               m = spread565(e) * (wx + wy - 32) + spread565(b) * (32 - wy) + spread565(c) * (32 - wx);
+            } else {
+                const unsigned t = ((spread565(a) * (32 - wx) + spread565(b) * wx) >> 5) & 0x07E0F81Fu;
+                const unsigned u = ((spread565(c) * (32 - wx) + spread565(e) * wx) >> 5) & 0x07E0F81Fu;
+                m = t * (32 - wy) + u * wy;
+            }
+            m = (m >> 5) & 0x07E0F81Fu;
+            d[x] = (unsigned short)(m | (m >> 16));
+        }
+    }
+}
+
 void fltRun(int eff, const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds, int ow, int oh) {
     if (eff != FLT_SCALE2X_HQ && eff != FLT_SCALE3X_HQ) g_prevDst = 0;   // buffer dipakai filter lain
     if (eff != FLT_FSR1) g_fsrDst = 0;
+    if (eff != FLT_FSRFAST) g_fastDst = 0;
     switch (eff) {
     case FLT_SCANLINES:  runScan(false, src, ss, sw, sh, dst, ds, ow, oh); break;
     case FLT_SCANVIVID:  runScan(true,  src, ss, sw, sh, dst, ds, ow, oh); break;
@@ -383,6 +466,7 @@ void fltRun(int eff, const unsigned short* src, int ss, int sw, int sh, unsigned
     case FLT_SCALE3X_HQ: runScaleHQ(3, src, ss, sw, sh, dst, ds, ow, oh); break;
     case FLT_FSR1:       runFsr(src, ss, sw, sh, dst, ds, ow, oh); break;
     case FLT_SHARP:      runSharp(src, ss, sw, sh, dst, ds, ow, oh); break;
+    case FLT_FSRFAST:    runFsrFast(src, ss, sw, sh, dst, ds, ow, oh); break;
     default: break;
     }
 }
