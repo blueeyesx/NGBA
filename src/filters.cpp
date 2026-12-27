@@ -254,15 +254,30 @@ static inline int lum565(unsigned p) { return (int)(((p >> 8) & 0xF8) + ((p >> 3
 static inline unsigned spread565(unsigned p) { return (p | (p << 16)) & 0x07E0F81Fu; }
 static inline int clampTo(int v, int hi) { return v < 0 ? 0 : (v > hi ? hi : v); }
 
+static unsigned short* g_fsrDst = 0;   // tujuan terakhir FSR; 0 = hitung ulang semua
+
 static void runFsr(const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds, int ow, int oh) {
     static unsigned short* up = 0; static int cap = 0;
     if (ow * oh > cap) { free(up); up = (unsigned short*)malloc((size_t)ow * oh * 2); cap = up ? ow * oh : 0; }
     if (!up) return;
+    // Hanya baris yang berubah dihitung ulang; baris lain di up/dst masih benar.
+    static unsigned short prev[240 * 160]; static unsigned char srcNew[160], upNew[480];
+    static int pw = 0, ph = 0;
+    if (sw > 240 || sh > 160 || oh > 480) return;
+    const bool all = g_fsrDst != dst || pw != ow || ph != oh;
+    g_fsrDst = dst; pw = ow; ph = oh;
+    for (int y = 0; y < sh; ++y) {
+        const unsigned short* row = src + y * ss;
+        srcNew[y] = all || memcmp(prev + y * sw, row, sw * 2) != 0;
+        if (srcNew[y]) memcpy(prev + y * sw, row, sw * 2);
+    }
     const int stepX = (sw << 16) / ow, stepY = (sh << 16) / oh;
     int sy = (stepY >> 1) - 32768;
     for (int y = 0; y < oh; ++y, sy += stepY) {
         const int cy = sy < 0 ? 0 : sy, y0 = cy >> 16, wy = (cy >> 11) & 31;
         const unsigned short* r0 = src + y0 * ss; const unsigned short* r1 = y0 + 1 < sh ? r0 + ss : r0;
+        upNew[y] = srcNew[y0] || srcNew[y0 + 1 < sh ? y0 + 1 : y0];
+        if (!upNew[y]) continue;
         unsigned short* d = up + y * ow;
         int sx = (stepX >> 1) - 32768;
         for (int x = 0; x < ow; ++x, sx += stepX) {
@@ -295,6 +310,7 @@ static void runFsr(const unsigned short* src, int ss, int sw, int sh, unsigned s
         ready = true;
     }
     for (int y = 0; y < oh; ++y) {
+        if (!upNew[y] && !(y && upNew[y - 1]) && !(y + 1 < oh && upNew[y + 1])) continue;
         const unsigned short* m = up + y * ow;
         const unsigned short* n = y ? m - ow : m; const unsigned short* s = y + 1 < oh ? m + ow : m;
         unsigned short* d = dst + y * ds;
@@ -320,6 +336,7 @@ static void runFsr(const unsigned short* src, int ss, int sw, int sh, unsigned s
 
 void fltRun(int eff, const unsigned short* src, int ss, int sw, int sh, unsigned short* dst, int ds, int ow, int oh) {
     if (eff != FLT_SCALE2X_HQ && eff != FLT_SCALE3X_HQ) g_prevDst = 0;   // buffer dipakai filter lain
+    if (eff != FLT_FSR1) g_fsrDst = 0;
     switch (eff) {
     case FLT_SCANLINES:  runScan(false, src, ss, sw, sh, dst, ds, ow, oh); break;
     case FLT_SCANVIVID:  runScan(true,  src, ss, sw, sh, dst, ds, ow, oh); break;
