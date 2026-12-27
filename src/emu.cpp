@@ -70,9 +70,9 @@ void Emu::RunFrame() {
     if (m_lock == 0 && m_auto) {
         // Otomatis bertahap: naik bila terus terlambat, turun pelan bila sudah terkejar.
         int cap = levelToSkip(m_level);                  // tidak melebihi pilihan pengguna
-        m_score += m_late ? 1 : -1;
+        m_score += m_late ? 2 : -1;
         if (m_score >= 8) { ++m_boost; m_score = 0; }
-        else if (m_score <= -30) { --m_boost; m_score = 0; }
+        else if (m_score <= -60) { --m_boost; m_score = 0; }
         if (m_boost > cap) m_boost = cap;
         if (m_boost < 0) m_boost = 0;
         if (m_boost != m_curSkip) { m_curSkip = m_boost; ngba_set_frameskip(m_boost); }

@@ -19,8 +19,8 @@ enum { MODE_LIST = 0, MODE_GAME };
 enum {
     MI_RESUME = 0, MI_SAVE, MI_LOAD, MI_SLOT, MI_CPU, MI_VIDEO, MI_AUDIO, MI_CONTROLS, MI_EXIT,
     MI_VIEW, MI_ORIENT, MI_FILTER, MI_ASKIP, MI_SKIP, MI_FPSLOCK, MI_FPS, MI_BACK, MI_SCANLV,
-    MI_VOLP, MI_VOL, MI_AUDIOON, MI_RATE, MI_KEYS, MI_CLOCK, MI_SKIPBIOS, MI_LOG, MI_KEYRESET, MI_DYNAREC, MI_WSOLA, MI_WRITELOG, MI_FLTKEY,
-    MI_KEY0 = 100
+    MI_VOLP, MI_VOL, MI_AUDIOON, MI_RATE, MI_KEYS, MI_CLOCK, MI_SKIPBIOS, MI_LOG, MI_KEYRESET, MI_DYNAREC, MI_WSOLA, MI_WRITELOG, MI_FLTKEY, MI_TURBO,
+    MI_KEY0 = 100, MI_TB0 = 200, MI_TK0 = 210
 };
 
 static const int NSPEED = 9;  static const int SPEEDS[NSPEED] = { 25, 50, 75, 90, 100, 110, 125, 150, 200 };
@@ -44,6 +44,7 @@ static const DefKey DEFKEYS[] = {
     { KC_HASH, PAD_SELECT }, { KC_SHIFT, PAD_SELECT }, { KC_CTRL, PAD_SELECT }, { 'N', PAD_SELECT } };
 static const int NDEFKEYS = sizeof(DEFKEYS) / sizeof(DEFKEYS[0]);
 #define MAXMAP 64
+#define NTURBO 3
 
 static void keyName(int k, char* out) {
     switch (k) {
@@ -73,6 +74,21 @@ struct NgbaUi::Impl {
     int scanLevel; int softHeld;
     void StepScanLevel(int d) { scanLevel = (scanLevel + (d > 0 ? 1 : 2)) % 3; fltSetScanLevel(scanLevel); fimgEff = -1; DropBack(); }
     int mapKey[MAXMAP], mapId[MAXMAP], nmap;
+    // Turbo: tbAct = indeks ACTS (-1 = mati); tbKey = tombol fisik (0 = sama dengan tombol aksinya)
+    int tbAct[NTURBO], tbKey[NTURBO], waitTurbo; unsigned turbo, turboTick;
+    void ResetTurbo() { for (int i = 0; i < NTURBO; ++i) { tbAct[i] = -1; tbKey[i] = 0; } waitTurbo = -1; turbo = 0; turboTick = 0; }
+    void StepTurbo(int i, int d) { tbAct[i] = (tbAct[i] + 1 + d + NACT + 1) % (NACT + 1) - 1; turbo = 0; }
+    bool TurboKey(int k, bool down, bool repeat) {
+        unsigned tog = 0;
+        for (int i = 0; i < NTURBO; ++i) {
+            if (tbAct[i] < 0) continue;
+            const int id = ACTS[tbAct[i]].id;
+            if (tbKey[i] ? tbKey[i] == k : KeyToId(k) == id) tog |= 1u << id;
+        }
+        if (!tog) return false;
+        if (down && !repeat) { turbo ^= tog; keyMask &= ~tog; turboTick = 0; PushButtons(); pl->Invalidate(); }
+        return true;
+    }
     long long t0, next; unsigned lastFc; int fpsRun, fpsDraw; long long fpsT; char fpsText[48];
     unsigned short* fimg; int fimgW, fimgH, fimgEff, fimgTw, fimgTh; unsigned fimgFc;
     double nextDraw; unsigned keyMask;
@@ -84,7 +100,7 @@ struct NgbaUi::Impl {
         rateIdx(2), filter(0), fpsLock(0), nmap(0), t0(0), next(0), lastFc(0), fpsRun(0), fpsDraw(0), fpsT(0),
         fimg(0), fimgW(0), fimgH(0), fimgEff(-1), fimgTw(0), fimgTh(0), fimgFc(0), nextDraw(0), keyMask(0), bg(0),
         scanLevel(1), softHeld(0), menuOpen(false), page(0), sel(0), waitAct(-1), nitems(0) {
-        listMsg[0] = 0; msg[0] = 0; fpsText[0] = 0; DefaultKeys();
+        listMsg[0] = 0; msg[0] = 0; fpsText[0] = 0; DefaultKeys(); ResetTurbo();
     }
     ~Impl() { for (int i = 0; i < ngames; ++i) free(games[i].cover.px); free(fimg); free(bg); }
 
@@ -123,8 +139,10 @@ struct NgbaUi::Impl {
             else if (!strcmp(k, "audio")) audioOn = iv; else if (!strcmp(k, "wsola")) wsola = iv != 0; else if (!strcmp(k, "askip")) autoSkip = iv;
             else if (!strcmp(k, "skip")) skip = iv; else if (!strcmp(k, "slot")) slot = iv; else if (!strcmp(k, "view")) view = iv;
             else if (!strcmp(k, "vol")) vol = iv; else if (!strcmp(k, "rate")) rateIdx = iv; else if (!strcmp(k, "filter") || !strcmp(k, "filter3")) filter = iv;
-            else if (!strcmp(k, "filter2")) filter = iv > 0 ? iv - 1 : 0;   // versi yang masih punya None + Nearest-neighbor else if (!strcmp(k, "scanlv")) scanLevel = iv;
+            else if (!strcmp(k, "filter2")) filter = iv > 0 ? iv - 1 : 0;   // versi yang masih punya None + Nearest-neighbor
+            else if (!strcmp(k, "scanlv")) scanLevel = iv;
             else if (!strcmp(k, "speed")) Emu::Get().SetSpeed(iv); else if (!strcmp(k, "orient")) orient = iv;
+            else if (!strcmp(k, "turbo")) { int i = 0, a = 0, kc = 0; if (sscanf(v, "%d,%d,%d", &i, &a, &kc) == 3 && i >= 0 && i < NTURBO && a >= -1 && a < NACT) { tbAct[i] = a; tbKey[i] = kc; } }
             else if (!strcmp(k, "key")) { int kc = 0, id = 0; if (sscanf(v, "%d,%d", &kc, &id) == 2 && nmap < MAXMAP) { mapKey[nmap] = kc; mapId[nmap] = id; ++nmap; haveKeys = true; } }
         }
         if (!haveKeys) DefaultKeys();
@@ -142,6 +160,7 @@ struct NgbaUi::Impl {
             (int)fltKey, (int)writeLog, showFps, showLog, fpsLock, skipBios, audioOn, autoSkip, skip, slot, view, vol, rateIdx, filter, Emu::Get().Speed(), orient, scanLevel, (int)dynarec);
         n += sprintf(b + n, "wsola=%d\n", (int)wsola);
         for (int i = 0; i < nmap && n < 1900; ++i) n += sprintf(b + n, "key=%d,%d\n", mapKey[i], mapId[i]);
+        for (int i = 0; i < NTURBO; ++i) n += sprintf(b + n, "turbo=%d,%d,%d\n", i, tbAct[i], tbKey[i]);
         pl->SaveBlob("settings.ini", b, n);
     }
     void Apply() {
@@ -258,11 +277,18 @@ struct NgbaUi::Impl {
             cvRRect(c, 6, 6, (float)tw, (float)th, 5, 0, 150, 0, 0, 0);
             text(c, 6, 6, tw, th, AL_HCENTER | AL_VCENTER, fpsText, px, true, RGB(120, 255, 120));
         }
+        if (turbo) {
+            char t[64]; strcpy(t, "TURBO");
+            for (int i = 0; i < NACT; ++i) if (turbo & (1u << ACTS[i].id)) { strcat(t, " "); strcat(t, ACTS[i].name); }
+            int px = SCF(12), bw = pl->TextWidth(t, px, true) + 12, bh = px + 8;
+            cvRRect(c, (float)(c.w - bw - 6), 6, (float)bw, (float)bh, 5, 0, 150, 0, 0, 0);
+            text(c, c.w - bw - 6, 6, bw, bh, AL_HCENTER | AL_VCENTER, t, px, true, RGB(255, 200, 80));
+        }
         if (showLog) { char b[96]; sprintf(b, "frame:%u tombol:%x skip:%d", Emu::Get().FrameCount(), keyMask, skip);
             int ly = 6 + (showFps ? SCF(14) + 10 : 0); text(c, 7, 7 + ly, W, 16, AL_LEFT, b, SCF(12), false, RGB(0, 0, 0)); text(c, 6, 6 + ly, W, 16, AL_LEFT, b, SCF(12), false, RGB(255, 255, 120)); }
     }
     void PushButtons() {
-        for (int id = 0; id < 12; ++id) Emu::Get().SetButton(id, (keyMask >> id) & 1);
+        for (int id = 0; id < 12; ++id) Emu::Get().SetButton(id, ((keyMask | (((turboTick / 3) & 1) ? 0u : turbo)) >> id) & 1);
     }
     void Launch(int gi) {
         listMsg[0] = 0;
@@ -277,13 +303,13 @@ struct NgbaUi::Impl {
         pl->Log("Memuat ROM:"); pl->Log(path);
         if (!Emu::Get().Load(path, bios, saves)) { pl->Log("ROM gagal:"); pl->Log(Emu::Get().Error()); strcpy(listMsg, "Gagal: "); strncat(listMsg, Emu::Get().Error(), sizeof(listMsg) - strlen(listMsg) - 1); pl->Invalidate(); return; }
         pl->Log("ROM berjalan");
-        mode = MODE_GAME; menuOpen = false; keyMask = 0; fpsT = 0; fpsText[0] = 0; fpsRun = fpsDraw = 0; nextDraw = 0;
+        mode = MODE_GAME; menuOpen = false; keyMask = 0; turbo = 0; fpsT = 0; fpsText[0] = 0; fpsRun = fpsDraw = 0; nextDraw = 0;
         t0 = pl->NowUs(); next = 0; lastFc = Emu::Get().FrameCount();
         PushButtons(); pl->SetTimer(1); pl->Invalidate();
     }
     void StopGame() {
         DropBack();
-        pl->SetTimer(0); keyMask = 0; PushButtons(); Emu::Get().Unload(); mode = MODE_LIST; menuOpen = false; pl->Invalidate();
+        pl->SetTimer(0); keyMask = 0; turbo = 0; PushButtons(); Emu::Get().Unload(); mode = MODE_LIST; menuOpen = false; pl->Invalidate();
     }
     void GameTick() {
         if (menuOpen || !Emu::Get().Running()) { pl->SetTimer(0); return; }
@@ -292,8 +318,9 @@ struct NgbaUi::Impl {
         static long long usShow = 0; static int nShow = 0;
         long long now = pl->NowUs() - t0; long long step = (long long)(1000000.0 / Emu::Get().Fps()); int caught = 0;
         while (now >= next && caught < 2) {
-            Emu::Get().HintLate((now - next) > 3 * step);   // frameskip tetap hanya bila sangat tertinggal
+            Emu::Get().HintLate((now - next) > step);       // tertinggal lebih dari 1 frame
             if (caught == 0 && now - next >= step) Emu::Get().SkipRender();   // frame susulan: tidak akan tampil
+            if (turbo) { ++turboTick; PushButtons(); }
             unsigned before = Emu::Get().FrameCount(); long long a = pl->NowUs();
             Emu::Get().RunFrame();
             a = pl->NowUs() - a;
@@ -348,7 +375,7 @@ struct NgbaUi::Impl {
 
     // ---------- menu ----------
     const char* PageTitle() {
-        switch (page) { case 6: return "Emulasi"; case 1: return "Video"; case 2: return "Audio"; case 3: return "Atur tombol"; case 4: return "Atur tombol fisik"; }
+        switch (page) { case 6: return "Emulasi"; case 1: return "Video"; case 2: return "Audio"; case 3: return "Atur tombol"; case 4: return "Atur tombol fisik"; case 7: return "Tombol turbo"; }
         return "Menu";
     }
     void LayoutMenu() {
@@ -357,7 +384,8 @@ struct NgbaUi::Impl {
         else if (page == 6) { int a[] = { MI_DYNAREC, MI_CLOCK, MI_SKIPBIOS, MI_LOG, MI_WRITELOG, MI_BACK }; for (int i = 0; i < 6; ++i) ids[n++] = a[i]; }
         else if (page == 1) { int a[] = { MI_VIEW, MI_ORIENT, MI_FILTER, MI_SCANLV, MI_ASKIP, MI_SKIP, MI_FPSLOCK, MI_FPS, MI_BACK }; for (int i = 0; i < 9; ++i) ids[n++] = a[i]; }
         else if (page == 2) { int a[] = { MI_VOLP, MI_VOL, MI_AUDIOON, MI_RATE, MI_WSOLA, MI_BACK }; for (int i = 0; i < 6; ++i) ids[n++] = a[i]; }
-        else if (page == 3) { int a[] = { MI_KEYS, MI_FLTKEY, MI_BACK }; for (int i = 0; i < 3; ++i) ids[n++] = a[i]; }
+        else if (page == 3) { int a[] = { MI_KEYS, MI_TURBO, MI_FLTKEY, MI_BACK }; for (int i = 0; i < 4; ++i) ids[n++] = a[i]; }
+        else if (page == 7) { for (int i = 0; i < NTURBO; ++i) { ids[n++] = MI_TB0 + i; ids[n++] = MI_TK0 + i; } ids[n++] = MI_BACK; }
         else { for (int i = 0; i < NACT; ++i) ids[n++] = MI_KEY0 + i; ids[n++] = MI_KEYRESET; ids[n++] = MI_BACK; }
         nitems = n;
         int cols = (page == 4) ? 2 : 1, rows = (n + cols - 1) / cols;
@@ -371,8 +399,12 @@ struct NgbaUi::Impl {
     }
     void ItemText(int id, char* o) {
         if (id >= MI_KEY0 && id < MI_KEY0 + NACT) { int a = id - MI_KEY0; if (waitAct == a) sprintf(o, "%s: tekan tombol...", ACTS[a].name); else { char k[64]; KeysText(ACTS[a].id, k); sprintf(o, "%s: %s", ACTS[a].name, k); } return; }
+        if (id >= MI_TB0 && id < MI_TB0 + NTURBO) { int i = id - MI_TB0; sprintf(o, "Turbo %d: %s", i + 1, tbAct[i] < 0 ? "Mati" : ACTS[tbAct[i]].name); return; }
+        if (id >= MI_TK0 && id < MI_TK0 + NTURBO) { int i = id - MI_TK0; char k[32]; if (tbKey[i]) keyName(tbKey[i], k); else strcpy(k, "bawaan");
+            if (waitTurbo == i) sprintf(o, "Tombol Turbo %d: tekan...", i + 1); else sprintf(o, "Tombol Turbo %d: %s", i + 1, k); return; }
         Emu& e = Emu::Get();
         switch (id) {
+        case MI_TURBO: strcpy(o, "Tombol turbo  >"); break;
         case MI_RESUME: strcpy(o, "Lanjutkan game"); break;
         case MI_SAVE: sprintf(o, "Simpan state (slot %d)", slot); break;
         case MI_LOAD: { char p[360]; e.StatePath(slot, p, sizeof(p)); FILE* f = fopen(p, "rb"); sprintf(o, "Muat state (slot %d)%s", slot, f ? "" : " - kosong"); if (f) fclose(f); break; }
@@ -417,12 +449,15 @@ struct NgbaUi::Impl {
         if (!menuOpen) return; menuOpen = false; msg[0] = 0; waitAct = -1; SaveSettings();
         next = pl->NowUs() - t0; fpsT = 0; pl->SetTimer(1); pl->Invalidate();
     }
-    void GoPage(int p, int s) { page = p; sel = s; waitAct = -1; msg[0] = 0; LayoutMenu(); pl->Invalidate(); }
-    void BackPage() { if (page == 6) GoPage(0, 4); else if (page == 1) GoPage(0, 5); else if (page == 2) GoPage(0, 6); else if (page == 3) GoPage(0, 7); else if (page == 4) GoPage(3, 0); }
+    void GoPage(int p, int s) { page = p; sel = s; waitAct = -1; waitTurbo = -1; msg[0] = 0; LayoutMenu(); pl->Invalidate(); }
+    void BackPage() { if (page == 6) GoPage(0, 4); else if (page == 1) GoPage(0, 5); else if (page == 2) GoPage(0, 6); else if (page == 3) GoPage(0, 7); else if (page == 4) GoPage(3, 0); else if (page == 7) GoPage(3, 1); }
     void Activate(int id) {
         if (id >= MI_KEY0 && id < MI_KEY0 + NACT) { waitAct = id - MI_KEY0; msg[0] = 0; pl->Invalidate(); return; }
+        if (id >= MI_TB0 && id < MI_TB0 + NTURBO) { StepTurbo(id - MI_TB0, 1); SaveSettings(); pl->Invalidate(); return; }
+        if (id >= MI_TK0 && id < MI_TK0 + NTURBO) { waitTurbo = id - MI_TK0; msg[0] = 0; pl->Invalidate(); return; }
         Emu& e = Emu::Get();
         switch (id) {
+        case MI_TURBO: GoPage(7, 0); return;
         case MI_RESUME: CloseMenu(); return;
         case MI_SAVE: if (e.SaveState(slot)) sprintf(msg, "State disimpan di slot %d", slot); else strcpy(msg, "Gagal menyimpan state"); pl->Invalidate(); return;
         case MI_LOAD: if (e.LoadState(slot)) { CloseMenu(); } else sprintf(msg, "Slot %d kosong / gagal dimuat", slot); pl->Invalidate(); return;
@@ -464,6 +499,7 @@ struct NgbaUi::Impl {
         else if (k == KC_LEFT || k == KC_RIGHT) {
             int d = (k == KC_RIGHT) ? 1 : -1;
             if (page == 4) { int rows = (n + 1) / 2; sel = (sel + rows) % (rows * 2); if (sel >= n) sel = n - 1; }
+            else if (id >= MI_TB0 && id < MI_TB0 + NTURBO) { StepTurbo(id - MI_TB0, d); SaveSettings(); }
             else if (id == MI_VOL) { vol = StepVol(vol, d); Apply(); SaveSettings(); }
             else if (id == MI_VOLP) { if (d > 0) vol = vol < 50 ? 50 : vol < 100 ? 100 : 200; else vol = vol > 100 ? 100 : vol > 50 ? 50 : 25; Apply(); SaveSettings(); }
             else if (id == MI_AUDIOON) { audioOn = !audioOn; Apply(); SaveSettings(); }
@@ -480,6 +516,16 @@ struct NgbaUi::Impl {
     void MenuKey(int k, bool down, bool repeat) {
         if (!down) return;
         bool reserved = (k == KC_BACK || k == KC_ESC || k == KC_MENU || k == KC_SOFTL || k == KC_SOFTR);
+        if (waitTurbo >= 0) {
+            if (repeat) return;
+            const int i = waitTurbo; waitTurbo = -1;
+            if (k == KC_MENU || k == KC_ESC) strcpy(msg, "Dibatalkan");
+            else {   // tekan tombol aksinya sendiri = kembali ke bawaan
+                tbKey[i] = (tbAct[i] >= 0 && KeyToId(k) == ACTS[tbAct[i]].id) ? 0 : k; turbo = 0; SaveSettings();
+                char nm[32]; keyName(k, nm); sprintf(msg, "Turbo %d = %s", i + 1, nm);
+            }
+            pl->Invalidate(); return;
+        }
         if (waitAct >= 0) {
             if (repeat) return;
             if (k == KC_MENU || k == KC_ESC) { waitAct = -1; strcpy(msg, "Dibatalkan"); }
@@ -516,6 +562,8 @@ struct NgbaUi::Impl {
         else if (waitAct >= 0) sprintf(note, "Tekan tombol untuk %s (tombol apa saja)", ACTS[waitAct].name);
         else if (page == 1) { int cid = (sel >= 0 && sel < nitems) ? items[sel] : -1;
             strcpy(note, cid == MI_FILTER ? "Kiri/kanan = ganti filter. Scale2x/3x berat" : cid == MI_SCANLV ? "Hanya berlaku untuk Scanlines dan Scanlines Vivid" : cid == MI_ORIENT ? "Kiri/kanan = ganti orientasi layar" : cid == MI_FPSLOCK ? "Hemat CPU di 60/30/20/15/10; lainnya hanya batasi tampilan" : ""); }
+        else if (waitTurbo >= 0) strcpy(note, "Tekan tombol fisik untuk turbo ini");
+        else if (page == 7) strcpy(note, "Pilih aksi. Di game: tekan 1x jalan, 1x lagi stop");
         else if (page == 4) strcpy(note, "Pilih aksi, lalu tekan tombol fisik");
         else if (page == 6) strcpy(note, "Uji coba, OFF lebih cepat. *muat ulang game");
         if (note[0]) Note(c, note, isMsg);
@@ -569,6 +617,7 @@ void NgbaUi::Key(int code, bool down, bool repeat) {
         d->softHeld = down ? (d->softHeld | bit) : (d->softHeld & ~bit);
         if (d->softHeld == 3) { d->softHeld = 0; d->OpenMenu(); return; }
     }
+    if (d->TurboKey(k, down, repeat)) return;
     const bool mapped = d->KeyToId(k) >= 0;             // Clear/soft key yang dipasang tidak membuka menu
     bool reserved = code == KC_ESC || code == KC_MENU || (!mapped && (code == KC_BACK || code == KC_SOFTL || code == KC_SOFTR));
     if (reserved) { if (down && !repeat) d->OpenMenu(); return; }
