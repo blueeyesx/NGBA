@@ -54,6 +54,7 @@ static void JitSyncCache(void* a, void* b) { User::IMB_Range(a, b); }
 static RChunk gJit;
 static TBool gJitOpen = EFalse;
 extern "C" unsigned ngba_jit_size(void);
+extern "C" void ngba_set_jit_cache(int mb);
 extern "C" void ngba_jit_attach(void* base, void (*sync)(void*, void*));
 extern "C" void ngba_jit_detach(void);
 extern "C" void ngba_jit_stop(void) {
@@ -61,8 +62,11 @@ extern "C" void ngba_jit_stop(void) {
     if (gJitOpen) { gJit.Close(); gJitOpen = EFalse; }
 }
 extern "C" int ngba_jit_start(void) {
-    const TInt size = (TInt)ngba_jit_size();
-    if (gJit.CreateLocalCode(size, size) != KErrNone) return 0;
+    TInt size = (TInt)ngba_jit_size();
+    if (gJit.CreateLocalCode(size, size) != KErrNone) {   // memori kurang: coba 2 MB
+        ngba_set_jit_cache(2); size = (TInt)ngba_jit_size();
+        if (gJit.CreateLocalCode(size, size) != KErrNone) return 0;
+    }
     gJitOpen = ETrue;
     ngba_jit_attach(gJit.Base(), JitSyncCache);
     return 1;

@@ -15,7 +15,8 @@ static unsigned short g_video[GBA_SCREEN_BUFFER_SIZE / 2] __attribute__((aligned
 static int g_loaded = 0;
 static unsigned g_keys = 0, g_fc = 0, g_oldPad = 0;
 static int g_rendered = 1, g_skip = 0, g_skipCnt = 0, g_skipOnce = 0;
-static int g_rate = 32000, g_audioOn = 1, g_stretch = 0;
+static int g_rate = 32000, g_audioOn = 1, g_stretch = 0, g_slow = 5;
+void ngba_set_audio_slow(int pct) { g_slow = pct < 0 ? 0 : (pct > 10 ? 10 : pct); }
 static short* g_ring = 0;
 static short* g_tmp = 0;
 static int g_rHead = 0, g_rCount = 0;
@@ -220,11 +221,12 @@ static void pullSound(void) {
 	unsigned step = (unsigned) (((u64) sound_frequency << 16) / (unsigned) g_rate);
 	unsigned n, i;
 	if (!g_stretch) {   /* jaga isi ring sekitar 80 ms: geser laju paling banyak 1% (tidak terdengar sebagai perubahan nada) */
-		int target = g_rate / 12;
+		int target = g_rate / 8;
 		int diff = g_rCount - target;
 		if (diff > target) diff = target;
 		if (diff < -target) diff = -target;
-		step = (unsigned) ((int) step + (int) (step / 100) * diff / target);
+		/* cadangan menipis (game agak lambat): boleh diperlambat sampai 5% agar tidak putus */
+		step = (unsigned) ((int) step + (int) (step / 100) * diff * (diff < 0 ? g_slow : 1) / target);
 	}
 	while ((n = sound_read_samples(g_tmp, TMP_FRAMES)) > 0) {
 		if (g_audioOn) for (i = 0; i < n; ++i) {
@@ -316,15 +318,21 @@ int ngba_load_state(const char* path) {
 }
 
 /* ---- dynarec gpSP: memori kode disediakan oleh ngba_app.cpp ---- */
+unsigned ngba_jit_flushes = 0;
+unsigned ngba_flush_count(void) { return ngba_jit_flushes; }
 #ifdef HAVE_DYNAREC
 static void (*g_sync)(void*, void*) = 0;
 void ngba_cache_sync(void* a, void* b) { if (g_sync) g_sync(a, b); }
-unsigned ngba_jit_size(void) { return ROM_TRANSLATION_CACHE_SIZE + RAM_TRANSLATION_CACHE_SIZE; }
+unsigned ngba_rom_cache_size = ROM_TRANSLATION_CACHE_SIZE;   /* yang sedang dipakai */
+static unsigned g_wantCache = ROM_TRANSLATION_CACHE_SIZE;      /* pilihan menu, berlaku saat game dimuat */
+void ngba_set_jit_cache(int mb) { if (mb >= 2 && mb <= 8) g_wantCache = (unsigned) mb << 20; }
+unsigned ngba_jit_size(void) { return g_wantCache + RAM_TRANSLATION_CACHE_SIZE; }
 void ngba_jit_attach(void* base, void (*sync)(void*, void*)) {
 	if (!g_loaded) return;
 	g_sync = sync;
 	rom_translation_cache = (u8*) base;
-	ram_translation_cache = (u8*) base + ROM_TRANSLATION_CACHE_SIZE;
+	ngba_rom_cache_size = g_wantCache;
+	ram_translation_cache = (u8*) base + ngba_rom_cache_size;
 	init_dynarec_caches();
 	init_emitter(gamepak_must_swap());
 	dynarec_enable = 1;

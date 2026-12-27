@@ -20,6 +20,9 @@ void ngba_unload(void);
 int  ngba_running(void);
 void ngba_log_enable(int on);      /* penulisan ngba.log ON/OFF */
 const char* ngba_error(void);
+unsigned ngba_flush_count(void);     /* berapa kali cache dynarec dikosongkan */
+void ngba_set_jit_cache(int mb);      /* 2..8 MB */
+void ngba_set_audio_slow(int pct);    /* 0..10 % */
 int ngba_jit_start(void);            /* aktifkan dynarec */
 void ngba_jit_stop(void);
 void ngba_trace(const char* msg);   /* diisi oleh ngba_app.cpp */

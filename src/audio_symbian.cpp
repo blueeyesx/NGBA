@@ -44,8 +44,8 @@ private:
     CNgbaAudio() : iStream(0), iStopped(EFalse) { iBuf[0] = iBuf[1] = 0; }
     void ConstructL(TInt aRate) {
         iRate = aRate;
-        iBuf[0] = HBufC8::NewL(48000 / 40 * 4);              // cukup untuk laju tertinggi
-        iBuf[1] = HBufC8::NewL(48000 / 40 * 4);
+        iBuf[0] = HBufC8::NewL(48000 / 25 * 4);              // cukup untuk laju tertinggi
+        iBuf[1] = HBufC8::NewL(48000 / 25 * 4);
         iStream = CMdaAudioOutputStream::NewL(*this);
         TMdaAudioDataSettings settings;
         iStream->Open(&settings);
@@ -70,7 +70,7 @@ private:
                     ch == 2 ? TMdaAudioDataSettings::EChannelsStereo : TMdaAudioDataSettings::EChannelsMono));
                 if (err != KErrNone) continue;
                 iChannels = ch;
-                iChunk = rates[i] / 40;                      // ~25 ms
+                iChunk = rates[i] / 25;                      // ~40 ms, tahan jeda saat menggambar
                 if (rates[i] != iRate) { iRate = rates[i]; ngba_set_audio_rate(iRate); }
                 return ETrue;
             }
