@@ -18,6 +18,7 @@ enum { NK_B = 0, NK_Y = 1, NK_SELECT = 2, NK_START = 3, NK_UP = 4, NK_DOWN = 5, 
 int  ngba_load(const char* romPath, const char* biosPath, const char* saveDir, int skipBios, int audioRate);
 void ngba_unload(void);
 int  ngba_running(void);
+void ngba_log_enable(int on);      /* penulisan ngba.log ON/OFF */
 const char* ngba_error(void);
 int ngba_jit_start(void);            /* aktifkan dynarec */
 void ngba_jit_stop(void);

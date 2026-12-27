@@ -16,7 +16,10 @@
 static RFs gLogFs;
 static RFile gLogFile;
 static TBool gLogOpen = EFalse;
+static TBool gLogOn = ETrue;          // ETrue sampai pengaturan dibaca
+extern "C" void ngba_log_enable(int on) { gLogOn = on ? ETrue : EFalse; }
 static void WriteLog(const TDesC8& aLine, TBool aReset = EFalse) {
+    if (!gLogOn) return;
     if (!gLogOpen) {
         if (gLogFs.Connect() != KErrNone) return;
         for (TInt d = 0; d < 2 && !gLogOpen; ++d) {
@@ -66,6 +69,7 @@ extern "C" int ngba_jit_start(void) {
 // Menulis ke C:\Data\NGBA\boot.txt. Tidak butuh cleanup stack, aman dipanggil dari E32Main.
 static void BootLog(const char* aStep, TBool aReset = EFalse) {
     WriteLog(TPtrC8((const TUint8*)aStep), aReset);
+    if (!gLogOn) return;
     RFs fs; if (fs.Connect() != KErrNone) return;
     _LIT(KDir, "C:\\Data\\NGBA\\");
     _LIT(KFile, "C:\\Data\\NGBA\\boot.txt");
