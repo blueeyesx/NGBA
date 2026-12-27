@@ -21,6 +21,7 @@
 // - stm reglist writeback when base is in the list needs adjustment
 // - block memory needs psr swapping and user mode reg swapping
 
+extern unsigned ngba_rom_cache_size;   /* ukuran cache ROM, diatur dari menu */
 #include "common.h"
 #include "memmap.h"
 #if defined(VITA)
@@ -3185,7 +3186,7 @@ if (ram_region) {                                                             \
 #define translate_vram_entry(type)                                           \
   if ((pc >> 24) == 0x06) {                                                  \
     translation_ptr = rom_translation_ptr;                                   \
-    if (translation_ptr > rom_translation_cache + ROM_TRANSLATION_CACHE_SIZE \
+    if (translation_ptr > rom_translation_cache + ngba_rom_cache_size \
                           - TRANSLATION_CACHE_LIMIT_THRESHOLD) {             \
       flush_translation_cache_rom();                                         \
       return false;                                                          \
@@ -3234,7 +3235,7 @@ bool translate_block_arm(u32 pc, bool ram_region)
   } else {
     translation_ptr = rom_translation_ptr;
     translation_cache_limit =
-     rom_translation_cache + ROM_TRANSLATION_CACHE_SIZE -
+     rom_translation_cache + ngba_rom_cache_size -
      TRANSLATION_CACHE_LIMIT_THRESHOLD;
   }
 
@@ -3383,7 +3384,7 @@ bool translate_block_thumb(u32 pc, bool ram_region)
   } else {
     translation_ptr = rom_translation_ptr;
     translation_cache_limit = &rom_translation_cache[
-       ROM_TRANSLATION_CACHE_SIZE - TRANSLATION_CACHE_LIMIT_THRESHOLD];
+       ngba_rom_cache_size - TRANSLATION_CACHE_LIMIT_THRESHOLD];
   }
 
   generate_block_prologue();
@@ -3544,8 +3545,10 @@ void flush_translation_cache_ram(void)
   ram_block_tag = INITIAL_TOP_TAG;
 }
 
+extern unsigned ngba_jit_flushes;
 void flush_translation_cache_rom(void)
 {
+  ++ngba_jit_flushes;
   /* We flush the generated code except for everything below the watermark. */
   ibtc_clear();
   last_rom_translation_ptr = &rom_translation_cache[rom_cache_watermark];

@@ -13,7 +13,7 @@
 
 /* Cache sizes and their config knobs */
 #if defined(SMALL_TRANSLATION_CACHE)
-  #define ROM_TRANSLATION_CACHE_SIZE (1024 * 1024 * 2)
+  #define ROM_TRANSLATION_CACHE_SIZE (1024 * 1024 * 4)
   #define RAM_TRANSLATION_CACHE_SIZE (1024 * 384)
 #else
   #define ROM_TRANSLATION_CACHE_SIZE (1024 * 1024 * 10)
