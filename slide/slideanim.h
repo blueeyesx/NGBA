@@ -36,6 +36,9 @@ enum TSlideCommand
 
 const TInt KSlideMapMax = 8;
 
+// Deklarasi IMPORT_C wajib ada sebelum definisi EXPORT_C agar simbol diekspor.
+IMPORT_C CAnimDll *CreateCAnimDllL();
+
 class CPs1SlideDll : public CAnimDll
 	{
 public:
