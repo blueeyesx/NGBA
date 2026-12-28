@@ -73,7 +73,7 @@ struct NgbaUi::Impl {
     Game games[MAX_GAMES]; int ngames; float pos, target; char listMsg[96];
     bool fltKey, writeLog, showFps, showLog, skipBios, dynarec, audioOn, wsola, autoSkip; int skip, slot, view, vol, rateIdx, filter, fpsLock;
     int dcache, aslow;
-    void StepCache(int d) { dcache = 2 + ((dcache - 2) / 2 + d + 4) % 4 * 2; }             // 2,4,6,8 MB
+    void StepCache(int d) { dcache = 2 + ((dcache - 2) / 2 + d + 4) % 4 * 2; strcpy(msg, "Berlaku setelah aplikasi dibuka ulang"); }  // 2,4,6,8 MB
     void StepSlow(int d) { aslow = (aslow + d + 11) % 11; }                              // 0..10 %
     int scanLevel; int softHeld;
     void StepScanLevel(int d) { scanLevel = (scanLevel + (d > 0 ? 1 : 2)) % 3; fltSetScanLevel(scanLevel); fimgEff = -1; DropBack(); }

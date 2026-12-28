@@ -57,17 +57,19 @@ extern "C" unsigned ngba_jit_size(void);
 extern "C" void ngba_set_jit_cache(int mb);
 extern "C" void ngba_jit_attach(void* base, void (*sync)(void*, void*));
 extern "C" void ngba_jit_detach(void);
-extern "C" void ngba_jit_stop(void) {
-    ngba_jit_detach();
-    if (gJitOpen) { gJit.Close(); gJitOpen = EFalse; }
-}
+// Chunk dibuat sekali per sesi lalu dipakai ulang: ukurannya tidak pernah diganti saat aplikasi berjalan.
+static TInt gJitMb = 0;
+extern "C" void ngba_jit_stop(void) { ngba_jit_detach(); }
 extern "C" int ngba_jit_start(void) {
-    TInt size = (TInt)ngba_jit_size();
-    if (gJit.CreateLocalCode(size, size) != KErrNone) {   // memori kurang: coba 2 MB
-        ngba_set_jit_cache(2); size = (TInt)ngba_jit_size();
-        if (gJit.CreateLocalCode(size, size) != KErrNone) return 0;
+    if (!gJitOpen) {
+        TInt size = (TInt)ngba_jit_size();
+        if (gJit.CreateLocalCode(size, size) != KErrNone) {   // memori kurang: coba 2 MB
+            ngba_set_jit_cache(2); size = (TInt)ngba_jit_size();
+            if (gJit.CreateLocalCode(size, size) != KErrNone) return 0;
+        }
+        gJitOpen = ETrue; gJitMb = size >> 20;
     }
-    gJitOpen = ETrue;
+    ngba_set_jit_cache(gJitMb);
     ngba_jit_attach(gJit.Base(), JitSyncCache);
     return 1;
 }
