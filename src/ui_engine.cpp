@@ -657,6 +657,14 @@ void NgbaUi::Key(int code, bool down, bool repeat) {
     const bool mapped = d->KeyToId(k) >= 0;             // Clear/soft key yang dipasang tidak membuka menu
     bool reserved = code == KC_ESC || code == KC_MENU || (!mapped && (code == KC_BACK || code == KC_SOFTL || code == KC_SOFTR));
     if (reserved) { if (down && !repeat) d->OpenMenu(); return; }
+    if (!mapped && (k == KC_VOLUP || k == KC_VOLDOWN)) {   // tombol volume fisik (bila tidak dipetakan ke tombol game)
+        if (down) {
+            int v = d->vol + (k == KC_VOLUP ? 10 : -10); d->vol = v < 0 ? 0 : (v > 400 ? 400 : v);
+            Emu::Get().SetVolume(d->vol); d->SaveSettings();
+            sprintf(d->toast, "Volume %d%%", d->vol); d->toastEnd = d->pl->NowUs() + 1500000; d->pl->Invalidate();
+        }
+        return;
+    }
     if (d->fltKey && (code == KC_HASH || code == 'J')) {          // ganti filter saat bermain
         if (down && !repeat) { d->filter = (d->filter + 1) % FLT_COUNT; d->fimgEff = -1; d->SaveSettings();
             sprintf(d->toast, "%s", fltName(d->filter)); d->toastEnd = d->pl->NowUs() + 1500000; d->pl->Invalidate(); }

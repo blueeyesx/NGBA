@@ -470,7 +470,9 @@ int CNgbaView::TranslateScan(TInt s) {
 
 void CNgbaView::HandleScan(TInt aScan, TBool aDown, TBool aRepeat) {
     if (!iStarted) return;
-    int k = TranslateScan(aScan); if (k == KC_NONE) return;
+    int k = TranslateScan(aScan);
+    if (aDown && !aRepeat) { TBuf8<64> l; l.Format(_L8("Tombol: scan %d -> %d"), aScan, k); WriteLog(l); }
+    if (k == KC_NONE) return;
     iUi->Key(k, aDown, aRepeat);
 }
 
@@ -489,6 +491,7 @@ public:
     }
     ~CMediaKeys() { if (iRelease) iRelease->Cancel(); delete iRelease; delete iSelector; }
     void MrccatoCommand(TRemConCoreApiOperationId aOp, TRemConCoreApiButtonAction aAct) {
+        {   TBuf8<64> l; l.Format(_L8("Tombol media: op %d aksi %d"), (TInt)aOp, (TInt)aAct); WriteLog(l); }
         int k = 0;
         switch (aOp) {
         case ERemConCoreApiVolumeUp: k = KC_VOLUP; break;
@@ -525,7 +528,7 @@ void CNgbaAppUi::ConstructL() {
     AddToStackL(iView);
     iView->Start();
     TRAPD(mediaErr, iMedia = CMediaKeys::NewL(iView));   // gagal = tombol media saja yang tidak aktif
-    (void)mediaErr;
+    {   TBuf8<64> l; l.Format(_L8("RemCon (tombol media) status %d"), mediaErr); WriteLog(l); }
 }
 
 CNgbaAppUi::~CNgbaAppUi() {
