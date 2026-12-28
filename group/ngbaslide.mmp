@@ -1,0 +1,17 @@
+// Anim window server: mengganti kode tombol media N95 sebelum ditelan sistem.
+// Capability ini hanya bisa dipasang di HP yang sudah di-hack (atau dengan dev cert).
+TARGET          ngbaslide.dll
+TARGETTYPE      ani
+UID             0x10003b22 0xE7B3A1C7
+CAPABILITY      PowerMgmt ReadDeviceData WriteDeviceData ProtServ
+SECUREID        0xE7B3A1C7
+
+SOURCEPATH      ..\slide
+SOURCE          slideanim.cpp
+
+USERINCLUDE     ..\slide
+SYSTEMINCLUDE   \epoc32\include
+
+LIBRARY         euser.lib
+
+EXPORTUNFROZEN
