@@ -7,6 +7,8 @@
 #include <eikappui.h>
 #include <e32keys.h>
 #include <e32std.h>
+#include <coemain.h>
+#include <w32std.h>
 #include <remconcoreapitarget.h>
 #include <remconcoreapitargetobserver.h>
 #include <remconinterfaceselector.h>
@@ -464,6 +466,8 @@ int CNgbaView::TranslateScan(TInt s) {
     case EStdKeyMenu: return KC_MENU;
     case EStdKeyYes: return KC_CALL;
     case EStdKeyNo: case EStdKeyApplication0: return KC_NONE;   // tombol merah & menu milik sistem
+    case 182: return KC_PLAY;   case 183: return KC_STOP;      // tombol musik N95 8GB (kode dari MagicKey)
+    case 184: return KC_NEXT;   case 185: return KC_PREV;
     }
     return s > 0 ? KC_RAW + s : KC_NONE;
 }
@@ -516,6 +520,8 @@ private:
     CNgbaView* iView; CRemConInterfaceSelector* iSelector; CPeriodic* iRelease; int iHeld;
 };
 
+static void CaptureMusicKeys(TBool aOn);
+
 // ---------------- AppUi ----------------
 void CNgbaAppUi::ConstructL() {
     BootLog("2 AppUi ConstructL");
@@ -529,6 +535,7 @@ void CNgbaAppUi::ConstructL() {
     iView->Start();
     TRAPD(mediaErr, iMedia = CMediaKeys::NewL(iView));   // gagal = tombol media saja yang tidak aktif
     {   TBuf8<64> l; l.Format(_L8("RemCon (tombol media) status %d"), mediaErr); WriteLog(l); }
+    CaptureMusicKeys(ETrue);
 }
 
 CNgbaAppUi::~CNgbaAppUi() {
@@ -551,10 +558,26 @@ void CNgbaAppUi::HandleResourceChangeL(TInt aType) {
     if (aType == KEikDynamicLayoutVariantSwitch && iView) iView->SetRect(ApplicationRect());
 }
 
+// Tombol musik ditangkap langsung dari window server (hanya saat NGBA di depan).
+// Tanpa capability SwEvent sistem bisa menolak; hasilnya dicatat di ngba.log.
+static TInt32 gCapUD[4], gCapKey[4];
+static void CaptureMusicKeys(TBool aOn) {
+    RWindowGroup& wg = CCoeEnv::Static()->RootWin();
+    for (TInt i = 0; i < 4; ++i) {
+        if (gCapUD[i] > 0) { wg.CancelCaptureKeyUpAndDowns(gCapUD[i]); gCapUD[i] = 0; }
+        if (gCapKey[i] > 0) { wg.CancelCaptureKey(gCapKey[i]); gCapKey[i] = 0; }
+        if (!aOn) continue;
+        gCapUD[i] = wg.CaptureKeyUpAndDowns(182 + i, 0, 0, 2);
+        gCapKey[i] = wg.CaptureKey(EKeyApplication2 + i, 0, 0, 2);
+        TBuf8<80> l; l.Format(_L8("Tangkap tombol %d: %d / %d"), 182 + i, (TInt)gCapUD[i], (TInt)gCapKey[i]); WriteLog(l);
+    }
+}
+
 // Pindah ke latar belakang: jeda game (menu terbuka), jadi tidak terus berbunyi.
 void CNgbaAppUi::HandleForegroundEventL(TBool aForeground) {
     CAknAppUi::HandleForegroundEventL(aForeground);
     if (!aForeground && iView) iView->Pause();
+    CaptureMusicKeys(aForeground);
 }
 
 void CNgbaAppUi::HandleWsEventL(const TWsEvent& aEvent, CCoeControl* aDestination) {
