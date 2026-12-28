@@ -195,6 +195,8 @@ jobs:
           print("UID EXE: %08X %08X %08X" % (u1, u2, u3))
           sys.exit(0 if u3 == want else 1)
           PY
+            mkdir -p "$OUT/$edition-musik/sys/bin"
+            cp "$EPOCROOT/epoc32/release/gcce/urel/ngbaslide.dll" "$OUT/$edition-musik/sys/bin/ngbaslide.dll"
           }
 
           # subshell: lingkungan FP1 dan FP2 tidak saling bocor
@@ -216,7 +218,7 @@ jobs:
           fi
           test -f "$RUNNER_TEMP/ensymble/ensymble.py"
           mkdir -p "$RUNNER_TEMP/ngba-pack"
-          cp -a "$OUT/FP1" "$OUT/FP2" "$RUNNER_TEMP/ngba-pack/"
+          cp -a "$OUT/FP1" "$OUT/FP2" "$OUT/FP1-musik" "$OUT/FP2-musik" "$RUNNER_TEMP/ngba-pack/"
           # Ensymble memakai "openssl dgst -dss1" yang sudah dihapus sejak OpenSSL 1.1.
           # Bungkus openssl: ganti -dss1 dengan -sha1 dan simpan pesan galat aslinya.
           mkdir -p "$RUNNER_TEMP/ssl-shim"
@@ -254,11 +256,14 @@ jobs:
                 python /ensymble/ensymble.py simplesis \
                   --uid='"$UID3"' --version=1.0.0 --lang=EN \
                   --caption=NGBA --vendor=NRetro "$ed" "NGBA-S60v3-$ed.sis"
+                python /ensymble/ensymble.py simplesis \
+                  --uid=0xE7B3A1C6 --version=1.0.0 --lang=EN \
+                  --caption=NGBA-TombolMusik --vendor=NRetro "$ed-musik" "NGBA-TombolMusik-$ed.sis"
               done
               chown -R "$HOST_UID:$HOST_GID" /work
             '
           mkdir -p "$OUT/packages"
-          cp "$RUNNER_TEMP/ngba-pack/NGBA-S60v3-FP1.sis" "$RUNNER_TEMP/ngba-pack/NGBA-S60v3-FP2.sis" "$OUT/packages/"
+          cp "$RUNNER_TEMP/ngba-pack/"NGBA-TombolMusik-*.sis "$RUNNER_TEMP/ngba-pack/NGBA-S60v3-FP1.sis" "$RUNNER_TEMP/ngba-pack/NGBA-S60v3-FP2.sis" "$OUT/packages/"
           ls -lh "$OUT/packages/"
 
       - name: Upload SIS packages and binaries
