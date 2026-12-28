@@ -9,6 +9,7 @@ on:
       - "gpsp/**"
       - "group/**"
       - "data/**"
+      - "slide/**"
       - "tools/**"
       - ".github/workflows/build-sis.yml"
 
@@ -169,7 +170,7 @@ jobs:
             if grep -RInE '(^|[^[:alnum:]_./-])perl[[:space:]]' "$EPOCROOT/epoc32/build" --include='*.make' --include='*.gcce' | head -20; then
               echo "::error::masih ada pemanggilan perl tanpa path absolut"; exit 1
             fi
-            if ! abld build -keepgoing gcce urel 2>&1 | tee "$OUT/logs/$edition-abld.log"; then
+            if ! abld build -keepgoing gcce urel NGBA 2>&1 | tee "$OUT/logs/$edition-abld.log"; then
               echo "::error::abld gagal untuk $edition (lihat artifact build-logs)"; exit 1
             fi
             if grep -qiE "(^|[^a-z])error[: ]|\*\*\* \[|No rule to make target" "$OUT/logs/$edition-abld.log"; then
@@ -195,8 +196,21 @@ jobs:
           print("UID EXE: %08X %08X %08X" % (u1, u2, u3))
           sys.exit(0 if u3 == want else 1)
           PY
-            mkdir -p "$OUT/$edition-musik/sys/bin"
-            cp "$EPOCROOT/epoc32/release/gcce/urel/ngbaslide.dll" "$OUT/$edition-musik/sys/bin/ngbaslide.dll"
+            # Plugin tombol media bersifat opsional: kalau gagal, NGBA tetap dikemas.
+            local slog="$OUT/logs/$edition-ngbaslide.log"
+            local dll="$EPOCROOT/epoc32/release/gcce/urel/ngbaslide.dll"
+            abld build -keepgoing gcce urel ngbaslide 2>&1 | tee "$slog" || true
+            if [ -s "$dll" ] && ! grep -qE "\*\*\* \[|Missing from ELF" "$slog"; then
+              mkdir -p "$OUT/$edition-musik/sys/bin"
+              cp "$dll" "$OUT/$edition-musik/sys/bin/ngbaslide.dll"
+            else
+              echo "::warning::ngbaslide.dll gagal ($edition); SIS TombolMusik dilewati"
+              # Diagnosis: perintah link/elf2e32 dan daftar simbol.
+              find "$EPOCROOT/epoc32/build" -name 'ngbaslide.gcce' -exec cat {} + > "$OUT/logs/$edition-ngbaslide-gcce.log" || true
+              find "$EPOCROOT/epoc32/build" "$EPOCROOT/epoc32/release" \( -name 'slideanim.o' -o -name 'ngbaslide.dll.sym' \) \
+                -exec sh -c 'echo "== $1"; arm-none-symbianelf-nm "$1"; arm-none-symbianelf-readelf -sW "$1" | grep -i canim' _ {} \; \
+                2>&1 | tee "$OUT/logs/$edition-ngbaslide-simbol.log" || true
+            fi
           }
 
           # subshell: lingkungan FP1 dan FP2 tidak saling bocor
@@ -218,7 +232,10 @@ jobs:
           fi
           test -f "$RUNNER_TEMP/ensymble/ensymble.py"
           mkdir -p "$RUNNER_TEMP/ngba-pack"
-          cp -a "$OUT/FP1" "$OUT/FP2" "$OUT/FP1-musik" "$OUT/FP2-musik" "$RUNNER_TEMP/ngba-pack/"
+          cp -a "$OUT/FP1" "$OUT/FP2" "$RUNNER_TEMP/ngba-pack/"
+          for d in "$OUT/FP1-musik" "$OUT/FP2-musik"; do
+            if [ -d "$d" ]; then cp -a "$d" "$RUNNER_TEMP/ngba-pack/"; fi
+          done
           # Ensymble memakai "openssl dgst -dss1" yang sudah dihapus sejak OpenSSL 1.1.
           # Bungkus openssl: ganti -dss1 dengan -sha1 dan simpan pesan galat aslinya.
           mkdir -p "$RUNNER_TEMP/ssl-shim"
@@ -256,14 +273,16 @@ jobs:
                 python /ensymble/ensymble.py simplesis \
                   --uid='"$UID3"' --version=1.0.0 --lang=EN \
                   --caption=NGBA --vendor=NRetro "$ed" "NGBA-S60v3-$ed.sis"
+                if [ -f "$ed-musik/sys/bin/ngbaslide.dll" ]; then
                 python /ensymble/ensymble.py simplesis \
                   --uid=0xE7B3A1C6 --version=1.0.0 --lang=EN \
                   --caption=NGBA-TombolMusik --vendor=NRetro "$ed-musik" "NGBA-TombolMusik-$ed.sis"
+                fi
               done
               chown -R "$HOST_UID:$HOST_GID" /work
             '
           mkdir -p "$OUT/packages"
-          cp "$RUNNER_TEMP/ngba-pack/"NGBA-TombolMusik-*.sis "$RUNNER_TEMP/ngba-pack/NGBA-S60v3-FP1.sis" "$RUNNER_TEMP/ngba-pack/NGBA-S60v3-FP2.sis" "$OUT/packages/"
+          cp "$RUNNER_TEMP/ngba-pack/"NGBA-*.sis "$OUT/packages/"
           ls -lh "$OUT/packages/"
 
       - name: Upload SIS packages and binaries
