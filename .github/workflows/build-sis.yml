@@ -129,6 +129,14 @@ jobs:
               *.make|*.gcce)
                 if [ -f "$f" ]; then
                   sed -i -E 's#(^|[^[:alnum:]_./-])perl([[:space:]])#\1/usr/bin/perl\2#g' "$f"
+                  # Plugin anim: paksa linker menarik CreateCAnimDllL (tidak ada yang memanggilnya).
+                  case "$f" in
+                    */ngbaslide.gcce)
+                      if ! grep -q '_Z15CreateCAnimDllLv -u\|-u[ ,]_Z15CreateCAnimDllLv' "$f"; then
+                        sed -i -E 's#(-Wl,)?-u([ ,])_E32Dll#& \1-u\2_Z15CreateCAnimDllLv#g' "$f"
+                      fi
+                      ;;
+                  esac
                 fi
                 ;;
             esac
@@ -207,6 +215,7 @@ jobs:
               echo "::warning::ngbaslide.dll gagal ($edition); SIS TombolMusik dilewati"
               # Diagnosis: perintah link/elf2e32 dan daftar simbol.
               find "$EPOCROOT/epoc32/build" -name 'ngbaslide.gcce' -exec cat {} + > "$OUT/logs/$edition-ngbaslide-gcce.log" || true
+              grep -nE 'symbianelf-(ld|g\+\+|ar)|elf2e32|E32Dll' "$OUT/logs/$edition-ngbaslide-gcce.log" || true
               find "$EPOCROOT/epoc32/build" "$EPOCROOT/epoc32/release" \( -name 'slideanim.o' -o -name 'ngbaslide.dll.sym' \) \
                 -exec sh -c 'echo "== $1"; arm-none-symbianelf-nm "$1"; arm-none-symbianelf-readelf -sW "$1" | grep -i canim' _ {} \; \
                 2>&1 | tee "$OUT/logs/$edition-ngbaslide-simbol.log" || true
