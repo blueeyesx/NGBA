@@ -33,6 +33,9 @@ public:
     virtual long long NowUs() = 0;
 };
 
+enum { GPU_NONE = 0, GPU_NEAREST, GPU_LINEAR, GPU_SCALE2X, GPU_SCALE3X, GPU_COUNT };
+struct GpuInfo { const unsigned short* src; int sw, sh, x, y, w, h, filter; bool flip, overlay; };
+
 class NgbaUi {
 public:
     explicit NgbaUi(IPlatform* p);
@@ -45,6 +48,8 @@ public:
     void Render(Canvas& c);
     bool Flip() const;   // true bila gambar akhir harus diputar 180 derajat oleh platform (orientasi terbalik)
     void Shutdown();
+    bool GpuFrame(GpuInfo& g, Canvas& ov);   // true bila frame ini ditampilkan lewat GPU
+    void GpuFailed();
     // untuk uji di host
     void DebugOpenMenu(int page) { OpenMenu(); GoPage(page, 0); }
 private:

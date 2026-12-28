@@ -10,6 +10,7 @@
 #include <bitdev.h>
 #include <bitstd.h>
 #include "ui_engine.h"
+#include "gpu_gl.h"
 
 const TUid KNgbaUid = { 0xE7B3A1C5 };
 
@@ -58,6 +59,8 @@ private:
     NgbaUi* iUi;
     CFbsBitmap* iScr; int iBlitN; long long iBlitUs[2]; TBool iGamePresent;
     void BlitGame(CWindowGc& gc);
+    TBool GpuShow();
+    CGpu iGpu;
     CFbsBitmap* iBmp; CFbsBitmapDevice* iDev; CFbsBitGc* iGc;
     CTicker* iTicker;
     TBool iDirty, iStarted;

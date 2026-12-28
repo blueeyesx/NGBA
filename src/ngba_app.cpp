@@ -125,6 +125,7 @@ void CNgbaView::ConstructL(const TRect& aRect) {
 }
 
 CNgbaView::~CNgbaView() {
+    iGpu.Release();
     delete iScr;
     delete iTicker;
     ReleaseFonts();
@@ -160,6 +161,7 @@ void CNgbaView::RebuildBitmap() {
 }
 
 void CNgbaView::SizeChanged() {
+    iGpu.Release();
     RebuildBitmap();
     if (iStarted && iUi) iUi->Resize(Size().iWidth, Size().iHeight);
     iDirty = ETrue;
@@ -232,8 +234,26 @@ void CNgbaView::BlitGame(CWindowGc& gc) {
     }
 }
 
+// true bila sudah ditampilkan lewat OpenGL ES; selain itu surface dilepas dan jalur CPU dipakai.
+TBool CNgbaView::GpuShow() {
+    if (!iStarted || !iUi || !iBmp) return EFalse;
+    iBmp->LockHeap();
+    Canvas c; c.px = (unsigned short*)iBmp->DataAddress();
+    const TSize sz = iBmp->SizeInPixels();
+    c.stride = CFbsBitmap::ScanLineLength(sz.iWidth, EColor64K) / 2;
+    c.w = sz.iWidth < 256 ? sz.iWidth : 256; c.h = sz.iHeight < 64 ? sz.iHeight : 64;
+    GpuInfo g;
+    TBool ok = iUi->GpuFrame(g, c);
+    const TBool wanted = ok;
+    if (ok) ok = iGpu.Show(Window(), g, c, *this);
+    iBmp->UnlockHeap();
+    if (!ok) { iGpu.Release(); iDirty = ETrue; if (wanted) { Log("GPU gagal"); iUi->GpuFailed(); } }
+    return ok;
+}
+
 void CNgbaView::Draw(const TRect&) const {
     CNgbaView* self = const_cast<CNgbaView*>(this);
+    if (self->GpuShow()) return;
     static TBool first = ETrue;
     if (first) BootLog("10 Draw pertama");
     self->RenderIfDirty();
@@ -248,6 +268,7 @@ void CNgbaView::Invalidate() { iDirty = ETrue; if (iStarted) DrawDeferred(); }
 // Gambar langsung (tidak lewat antrean redraw), supaya tiap frame tampil tepat waktu.
 void CNgbaView::Present() {
     if (!iStarted) return;
+    if (GpuShow()) return;
     iDirty = ETrue;
     iGamePresent = ETrue;
     DrawNow();

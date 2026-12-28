@@ -19,7 +19,7 @@ enum { MODE_LIST = 0, MODE_GAME };
 enum {
     MI_RESUME = 0, MI_SAVE, MI_LOAD, MI_SLOT, MI_CPU, MI_VIDEO, MI_AUDIO, MI_CONTROLS, MI_EXIT,
     MI_VIEW, MI_ORIENT, MI_FILTER, MI_ASKIP, MI_SKIP, MI_FPSLOCK, MI_FPS, MI_BACK, MI_SCANLV,
-    MI_VOLP, MI_VOL, MI_AUDIOON, MI_RATE, MI_KEYS, MI_CLOCK, MI_SKIPBIOS, MI_LOG, MI_KEYRESET, MI_DYNAREC, MI_WSOLA, MI_WRITELOG, MI_FLTKEY, MI_TURBO, MI_HOLD, MI_DCACHE, MI_ASLOW,
+    MI_VOLP, MI_VOL, MI_AUDIOON, MI_RATE, MI_KEYS, MI_CLOCK, MI_SKIPBIOS, MI_LOG, MI_KEYRESET, MI_DYNAREC, MI_WSOLA, MI_WRITELOG, MI_FLTKEY, MI_TURBO, MI_HOLD, MI_DCACHE, MI_ASLOW, MI_GPU, MI_GPUFLT,
     MI_KEY0 = 100, MI_TB0 = 200, MI_TK0 = 210
 };
 
@@ -71,6 +71,7 @@ static void keyName(int k, char* out) {
 struct NgbaUi::Impl {
     IPlatform* pl; int W, H, mode, orient;
     Game games[MAX_GAMES]; int ngames; float pos, target; char listMsg[96];
+    bool gpu; int gpuFlt;
     bool fltKey, writeLog, showFps, showLog, skipBios, dynarec, audioOn, wsola, autoSkip; int skip, slot, view, vol, rateIdx, filter, fpsLock;
     int dcache, aslow;
     void StepCache(int d) { dcache = 2 + ((dcache - 2) / 2 + d + 4) % 4 * 2; strcpy(msg, "Berlaku setelah aplikasi dibuka ulang"); }  // 2,4,6,8 MB
@@ -121,7 +122,7 @@ struct NgbaUi::Impl {
     int items[16], nitems; int rx[16], ry[16], rw[16], rh[16];
 
     Impl(IPlatform* p) : pl(p), W(240), H(160), mode(MODE_LIST), orient(0), ngames(0), pos(0), target(0),
-        fltKey(false), writeLog(false), showFps(false), showLog(false), skipBios(true), dynarec(false), audioOn(true), wsola(false), autoSkip(true), skip(1), slot(1), view(0), vol(100),
+        gpu(false), gpuFlt(GPU_NEAREST), fltKey(false), writeLog(false), showFps(false), showLog(false), skipBios(true), dynarec(false), audioOn(true), wsola(false), autoSkip(true), skip(1), slot(1), view(0), vol(100),
         rateIdx(2), filter(0), fpsLock(0), nmap(0), t0(0), next(0), lastFc(0), fpsRun(0), fpsDraw(0), fpsT(0),
         fimg(0), fimgW(0), fimgH(0), fimgEff(-1), fimgTw(0), fimgTh(0), fimgFc(0), nextDraw(0), keyMask(0), bg(0),
         scanLevel(1), softHeld(0), menuOpen(false), page(0), sel(0), waitAct(-1), nitems(0) {
@@ -159,7 +160,8 @@ struct NgbaUi::Impl {
         nmap = 0; bool haveKeys = false;
         for (char* ln = strtok(b, "\n"); ln; ln = strtok(0, "\n")) {
             char* eq = strchr(ln, '='); if (!eq) continue; *eq = 0; const char* k = ln; const char* v = eq + 1; int iv = atoi(v);
-            if (!strcmp(k, "fltkey")) fltKey = iv != 0; else if (!strcmp(k, "writelog")) writeLog = iv != 0; else if (!strcmp(k, "showfps")) showFps = iv; else if (!strcmp(k, "showlog")) showLog = iv;
+            if (!strcmp(k, "gpu")) gpu = iv != 0; else if (!strcmp(k, "gpuflt")) { if (iv >= 0 && iv < GPU_COUNT) gpuFlt = iv; }
+            else if (!strcmp(k, "fltkey")) fltKey = iv != 0; else if (!strcmp(k, "writelog")) writeLog = iv != 0; else if (!strcmp(k, "showfps")) showFps = iv; else if (!strcmp(k, "showlog")) showLog = iv;
             else if (!strcmp(k, "fpslock")) fpsLock = iv; else if (!strcmp(k, "skipbios")) skipBios = iv; else if (!strcmp(k, "dynarec2")) dynarec = iv != 0;
             else if (!strcmp(k, "dcache")) { if (iv >= 2 && iv <= 8) dcache = iv & ~1; }
             else if (!strcmp(k, "aslow")) { if (iv >= 0 && iv <= 10) aslow = iv; }
@@ -185,7 +187,7 @@ struct NgbaUi::Impl {
         char b[2048]; int n = 0;
         n += sprintf(b + n, "fltkey=%d\nwritelog=%d\nshowfps=%d\nshowlog=%d\nfpslock=%d\nskipbios=%d\naudio=%d\naskip=%d\nskip=%d\nslot=%d\nview=%d\nvol=%d\nrate=%d\nfilter3=%d\nspeed=%d\norient=%d\nscanlv=%d\ndynarec2=%d\n",
             (int)fltKey, (int)writeLog, showFps, showLog, fpsLock, skipBios, audioOn, autoSkip, skip, slot, view, vol, rateIdx, filter, Emu::Get().Speed(), orient, scanLevel, (int)dynarec);
-        n += sprintf(b + n, "wsola=%d\n", (int)wsola);
+        n += sprintf(b + n, "wsola=%d\ngpu=%d\ngpuflt=%d\n", (int)wsola, (int)gpu, gpuFlt);
         for (int i = 0; i < nmap && n < 1900; ++i) n += sprintf(b + n, "key=%d,%d\n", mapKey[i], mapId[i]);
         for (int i = 0; i < NSLOT; ++i) n += sprintf(b + n, "turbo=%d,%d,%d\n", i, tbAct[i], tbKey[i]);
         n += sprintf(b + n, "dcache=%d\naslow=%d\n", dcache, aslow);
@@ -300,6 +302,9 @@ struct NgbaUi::Impl {
                 if (fimg) cvBlit(c, fimg, ow, ow, oh, tx, ty, tw, th, fltSmooth(eff) && (ow != tw || oh != th));
             }
         }
+        DrawOverlay(c);
+    }
+    void DrawOverlay(Canvas& c) {
         if (showFps && fpsText[0]) {
             int px = SCF(14); int tw = pl->TextWidth(fpsText, px, true) + 12, th = px + 8;
             cvRRect(c, 6, 6, (float)tw, (float)th, 5, 0, 150, 0, 0, 0);
@@ -408,7 +413,7 @@ struct NgbaUi::Impl {
     void LayoutMenu() {
         int n = 0; int* ids = items;
         if (page == 0) { int a[] = { MI_RESUME, MI_SAVE, MI_LOAD, MI_SLOT, MI_CPU, MI_VIDEO, MI_AUDIO, MI_CONTROLS, MI_EXIT }; for (int i = 0; i < 9; ++i) ids[n++] = a[i]; }
-        else if (page == 6) { int a[] = { MI_DYNAREC, MI_DCACHE, MI_CLOCK, MI_SKIPBIOS, MI_LOG, MI_WRITELOG, MI_BACK }; for (int i = 0; i < 7; ++i) ids[n++] = a[i]; }
+        else if (page == 6) { int a[] = { MI_GPU, MI_GPUFLT, MI_DYNAREC, MI_DCACHE, MI_CLOCK, MI_SKIPBIOS, MI_LOG, MI_WRITELOG, MI_BACK }; for (int i = 0; i < 9; ++i) ids[n++] = a[i]; }
         else if (page == 1) { int a[] = { MI_VIEW, MI_ORIENT, MI_FILTER, MI_SCANLV, MI_ASKIP, MI_SKIP, MI_FPSLOCK, MI_FPS, MI_BACK }; for (int i = 0; i < 9; ++i) ids[n++] = a[i]; }
         else if (page == 2) { int a[] = { MI_VOLP, MI_VOL, MI_AUDIOON, MI_RATE, MI_WSOLA, MI_ASLOW, MI_BACK }; for (int i = 0; i < 7; ++i) ids[n++] = a[i]; }
         else if (page == 3) { int a[] = { MI_KEYS, MI_TURBO, MI_HOLD, MI_FLTKEY, MI_BACK }; for (int i = 0; i < 5; ++i) ids[n++] = a[i]; }
@@ -463,6 +468,8 @@ struct NgbaUi::Impl {
         case MI_WSOLA: sprintf(o, "WSOLA: %s", wsola ? "ON" : "OFF"); break;
         case MI_FLTKEY: sprintf(o, "Tombol Filter #/J: %s", fltKey ? "ON" : "OFF"); break;
         case MI_KEYS: strcpy(o, "Atur tombol fisik  >"); break;
+        case MI_GPU: sprintf(o, "OpenGL ES 1.1 (GPU): %s", gpu ? "ON" : "OFF"); break;
+        case MI_GPUFLT: { const char* n[GPU_COUNT] = { "None", "Nearest-neighbor", "Linear", "Scale2x", "Scale3x" }; sprintf(o, "Filter GPU: %s", n[gpuFlt]); break; }
         case MI_DCACHE: sprintf(o, "Cache Dynarec: %d MB", dcache); break;
         case MI_ASLOW: sprintf(o, "Anti-kresek audio: %d%%", aslow); break;
         case MI_DYNAREC: sprintf(o, "Dynarec: %s", dynarec ? "ON" : "OFF"); break;
@@ -513,6 +520,8 @@ struct NgbaUi::Impl {
         case MI_CLOCK: e.SetSpeed(StepSpeed(e.Speed(), 1)); break;
         case MI_SKIPBIOS: skipBios = !skipBios; break;
         case MI_DYNAREC: dynarec = !dynarec; break;
+        case MI_GPU: gpu = !gpu; DropBack(); break;
+        case MI_GPUFLT: gpuFlt = (gpuFlt + 1) % GPU_COUNT; break;
         case MI_DCACHE: StepCache(1); break;
         case MI_ASLOW: StepSlow(1); break;
         case MI_LOG: showLog = !showLog; break;
@@ -537,6 +546,8 @@ struct NgbaUi::Impl {
             else if (id == MI_VOLP) { if (d > 0) vol = vol < 50 ? 50 : vol < 100 ? 100 : 200; else vol = vol > 100 ? 100 : vol > 50 ? 50 : 25; Apply(); SaveSettings(); }
             else if (id == MI_AUDIOON) { audioOn = !audioOn; Apply(); SaveSettings(); }
             else if (id == MI_WSOLA) { wsola = !wsola; Apply(); SaveSettings(); }
+            else if (id == MI_GPU) { gpu = !gpu; SaveSettings(); }
+            else if (id == MI_GPUFLT) { gpuFlt = (gpuFlt + (d > 0 ? 1 : GPU_COUNT - 1)) % GPU_COUNT; SaveSettings(); }
             else if (id == MI_DCACHE) { StepCache(d); Apply(); SaveSettings(); }
             else if (id == MI_ASLOW) { StepSlow(d); Apply(); SaveSettings(); }
             else if (id == MI_RATE) { rateIdx = (rateIdx + (d > 0 ? 1 : NRATE - 1)) % NRATE; Apply(); SaveSettings(); }
@@ -601,7 +612,7 @@ struct NgbaUi::Impl {
         else if (page == 8) strcpy(note, "Pilih aksi. Di game: tekan 1x tahan, 1x lagi lepas");
         else if (page == 7) strcpy(note, "Pilih aksi. Di game: tekan 1x jalan, 1x lagi stop");
         else if (page == 4) strcpy(note, "Pilih aksi, lalu tekan tombol fisik");
-        else if (page == 6) strcpy(note, "Uji coba, OFF lebih cepat. *muat ulang game");
+        else if (page == 6) strcpy(note, "GPU ON: Filter di menu Video diabaikan. *muat ulang game");
         if (note[0]) Note(c, note, isMsg);
     }
 
@@ -675,6 +686,19 @@ void NgbaUi::Key(int code, bool down, bool repeat) {
     if (repeat) return;
     if (down) d->keyMask |= 1u << id; else d->keyMask &= ~(1u << id);
     d->PushButtons();
+}
+bool NgbaUi::GpuFrame(GpuInfo& g, Canvas& ov) {
+    if (!d->gpu || d->mode != MODE_GAME || d->menuOpen || !Emu::Get().Running()) return false;
+    g.src = Emu::Get().Frame(); g.sw = NGBA_W; g.sh = NGBA_H; g.filter = d->gpuFlt; g.flip = Flip();
+    if (g.filter == GPU_NONE) { g.w = g.sw; g.h = g.sh; g.x = (d->W - g.w) / 2; g.y = (d->H - g.h) / 2; }
+    else d->TargetRect(g.sw, g.sh, &g.x, &g.y, &g.w, &g.h);
+    g.overlay = (d->showFps && d->fpsText[0]) || d->showLog || d->turbo || d->hold || (d->toast[0] && d->pl->NowUs() < d->toastEnd);
+    if (g.overlay) { cvFill(ov, 0, 0, ov.w, ov.h, 0); d->DrawOverlay(ov); }
+    return true;
+}
+void NgbaUi::GpuFailed() {
+    d->gpu = false; d->SaveSettings();
+    strcpy(d->toast, "GPU gagal, pakai CPU"); d->toastEnd = d->pl->NowUs() + 3000000;
 }
 void NgbaUi::Tick() { if (d->mode == MODE_GAME) d->GameTick(); else d->ListTick(); }
 void NgbaUi::Render(Canvas& c) {
