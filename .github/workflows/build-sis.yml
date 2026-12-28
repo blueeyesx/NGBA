@@ -10,6 +10,7 @@ on:
       - "group/**"
       - "data/**"
       - "slide/**"
+      - "prebuilt/**"
       - "tools/**"
       - ".github/workflows/build-sis.yml"
 
@@ -129,14 +130,6 @@ jobs:
               *.make|*.gcce)
                 if [ -f "$f" ]; then
                   sed -i -E 's#(^|[^[:alnum:]_./-])perl([[:space:]])#\1/usr/bin/perl\2#g' "$f"
-                  # Plugin anim: paksa linker menarik CreateCAnimDllL (tidak ada yang memanggilnya).
-                  case "$f" in
-                    */ngbaslide.gcce)
-                      if ! grep -qF '_OPTION) _Z15CreateCAnimDllLv' "$f"; then
-                        sed -i -E 's#\$\(UNDEFINED_SYMBOL_REF_OPTION\)[[:space:]]+_E32Dll#& $(UNDEFINED_SYMBOL_REF_OPTION) _Z15CreateCAnimDllLv#g' "$f"
-                      fi
-                      ;;
-                  esac
                 fi
                 ;;
             esac
@@ -204,24 +197,10 @@ jobs:
           print("UID EXE: %08X %08X %08X" % (u1, u2, u3))
           sys.exit(0 if u3 == want else 1)
           PY
-            # Plugin tombol media bersifat opsional: kalau gagal, NGBA tetap dikemas.
-            local slog="$OUT/logs/$edition-ngbaslide.log"
-            local dll="$EPOCROOT/epoc32/release/gcce/urel/ngbaslide.dll"
-            abld build -keepgoing gcce urel ngbaslide 2>&1 | tee "$slog" || true
-            if [ -s "$dll" ] && ! grep -qE "\*\*\* \[|Missing from ELF" "$slog"; then
-              mkdir -p "$OUT/$edition-musik/sys/bin"
-              cp "$dll" "$OUT/$edition-musik/sys/bin/ngbaslide.dll"
-            else
-              echo "::warning::ngbaslide.dll gagal ($edition); SIS TombolMusik dilewati"
-              # Diagnosis: perintah link/elf2e32 dan daftar simbol.
-              find "$EPOCROOT/epoc32/build" -name 'ngbaslide.gcce' -exec cat {} + > "$OUT/logs/$edition-ngbaslide-gcce.log" || true
-              # Cetak aturan link utuh beserta daftar objeknya.
-              grep -A8 -F '$(LD)' "$OUT/logs/$edition-ngbaslide-gcce.log" || true
-              grep -n -E 'slideanim|UNDEFINED_SYMBOL_REF_OPTION *=' "$OUT/logs/$edition-ngbaslide-gcce.log" || true
-              find "$EPOCROOT/epoc32/build" "$EPOCROOT/epoc32/release" \( -name 'slideanim.o' -o -name 'ngbaslide.dll.sym' \) \
-                -exec sh -c 'echo "== $1"; arm-none-symbianelf-nm "$1"; arm-none-symbianelf-readelf -sW "$1" | grep -i canim' _ {} \; \
-                2>&1 | tee "$OUT/logs/$edition-ngbaslide-simbol.log" || true
-            fi
+            # Plugin tombol media: pakai DLL jadi (toolchain GnuPoc gagal mengekspor anim DLL).
+            test -s "$GITHUB_WORKSPACE/prebuilt/ngbaslide.dll" || { echo "::error::prebuilt/ngbaslide.dll tidak ada"; exit 1; }
+            mkdir -p "$OUT/$edition-musik/sys/bin"
+            cp "$GITHUB_WORKSPACE/prebuilt/ngbaslide.dll" "$OUT/$edition-musik/sys/bin/ngbaslide.dll"
           }
 
           # subshell: lingkungan FP1 dan FP2 tidak saling bocor
